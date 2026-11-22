@@ -29,7 +29,8 @@ done
 [[ -n "${dump:-}" ]] || { echo "usage: $0 [--limit N] [--work DIR] [--out DIR] DUMP.zst [-- similarity args]" >&2; exit 2; }
 
 mkdir -p "$work/sort-tmp"
-pairs="$work/pairs${limit:+-$limit}.tsv.zst"
+# Named after the dump, so different months never share a cache file.
+pairs="$work/pairs-$(basename "$dump" .zst)${limit:+-$limit}.tsv.zst"
 
 if [[ -f "$pairs" ]]; then
   echo "reusing $pairs"

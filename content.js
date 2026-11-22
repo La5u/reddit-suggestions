@@ -3,7 +3,7 @@
 // corner if chosen or if no sidebar is found. Reddit is a single-page app, so the URL is polled
 // (cheap, and skipped while the tab is hidden).
 
-const SUB_RE = /^\/r\/([A-Za-z0-9_]+)/;
+const SUB_RE = /^\/r\/([A-Za-z0-9_]+)(?:\/|$)/; // not multireddits like /r/a+b
 const SIDEBARS = ['#right-sidebar-container', '.side'];
 const SHOWN = 10;
 
@@ -124,7 +124,10 @@ function render() {
 
   const panel = el('div', { className: `panel ${floating ? 'floating' : position}` });
   if (floating) panel.style.background = pageBackground();
+  // Buttons are rebuilt on every render; remember which one had focus.
+  const focused = root.activeElement?.dataset.id;
   const toggle = el('button', { textContent: collapsed ? 'show' : 'hide' });
+  toggle.dataset.id = 'toggle';
   toggle.onclick = () => {
     collapsed = !collapsed;
     chrome.storage.local.set({ collapsed });
@@ -140,6 +143,7 @@ function render() {
     panel.append(ul);
     if (related.length > SHOWN) {
       const more = el('button', { textContent: expanded ? 'show less' : 'show more' });
+      more.dataset.id = 'more';
       more.onclick = () => {
         expanded = !expanded;
         render();
@@ -150,6 +154,7 @@ function render() {
 
   const style = el('style', { textContent: STYLE });
   root.replaceChildren(style, panel);
+  if (focused) root.querySelector(`[data-id="${focused}"]`)?.focus();
 }
 
 function el(tag, props = {}, ...children) {
