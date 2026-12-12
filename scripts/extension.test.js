@@ -5,7 +5,11 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 
 function background(fetch) {
-  const ctx = { fetch, chrome: { runtime: { getURL: (s) => s, onMessage: { addListener() {} } } } };
+  const event = { addListener() {} };
+  const ctx = { fetch, chrome: {
+    runtime: { getURL: (s) => s, onMessage: event, onInstalled: event, onStartup: event },
+    storage: { onChanged: event },
+  } };
   vm.runInNewContext(fs.readFileSync('background.js', 'utf8'), ctx);
   return ctx;
 }

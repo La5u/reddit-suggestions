@@ -131,3 +131,20 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     chrome.tabs.create({ url });
   }
 });
+
+function updateAction(enabled) {
+  const prefix = enabled ? 'icons/icon-' : 'icons/off-';
+  chrome.action.setIcon({ path: { 16: prefix + '16.png', 32: prefix + '32.png' } });
+  const title = chrome.runtime.getManifest().action.default_title;
+  chrome.action.setTitle({ title: enabled ? title : title + ' (off)' });
+}
+
+function restoreAction() {
+  chrome.storage.local.get('enabled').then((s) => updateAction(s.enabled !== false));
+}
+
+chrome.runtime.onInstalled.addListener(restoreAction);
+chrome.runtime.onStartup.addListener(restoreAction);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.enabled) updateAction(changes.enabled.newValue !== false);
+});

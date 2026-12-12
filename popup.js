@@ -1,22 +1,20 @@
-const box = document.getElementById('enabled');
-const positions = document.getElementById('position');
+const enabled = document.getElementById('enabled');
+const settings = document.getElementById('settings');
+const position = document.getElementById('position');
+const topAll = document.getElementById('topAll');
+document.getElementById('version').textContent = 'v' + chrome.runtime.getManifest().version;
 
-chrome.storage.local.get(['enabled', 'position']).then((s) => {
-  box.checked = s.enabled !== false;
-  positions.disabled = !box.checked;
-  const radio = positions.querySelector(`input[value="${s.position || 'top'}"]`);
-  (radio || positions.querySelector('input')).checked = true;
+chrome.storage.local.get(['enabled', 'position', 'topAll']).then((s) => {
+  enabled.checked = s.enabled !== false;
+  settings.disabled = !enabled.checked;
+  position.value = ['bottom', 'floating'].includes(s.position) ? s.position : 'top';
+  topAll.checked = !!s.topAll;
+  enabled.disabled = false;
 });
 
-box.onchange = () => {
-  positions.disabled = !box.checked;
-  chrome.storage.local.set({ enabled: box.checked });
+enabled.onchange = () => {
+  settings.disabled = !enabled.checked;
+  chrome.storage.local.set({ enabled: enabled.checked });
 };
-positions.onchange = (e) => chrome.storage.local.set({ position: e.target.value });
-
-fetch('data/meta.json')
-  .then((r) => r.json())
-  .then((m) => {
-    document.getElementById('meta').textContent = `${m.subreddits.toLocaleString()} subreddits`;
-  })
-  .catch(() => {});
+position.onchange = () => chrome.storage.local.set({ position: position.value });
+topAll.onchange = () => chrome.storage.local.set({ topAll: topAll.checked });
