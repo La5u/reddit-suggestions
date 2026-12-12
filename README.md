@@ -18,7 +18,7 @@ Then open any subreddit, e.g. `reddit.com/r/linux`.
 ## How it works
 
 - `content.js` reads the subreddit from the URL (polled every 500 ms, since
-  Reddit is a single-page app; paused in background tabs) and shows a panel
+  Reddit is a single-page app; paused in background tabs and stopped when disabled) and shows a panel
   in the sidebar, or floating in the bottom-right if no sidebar is found.
 - `background.js` finds the subreddit in one of 256 data shards
   (`data/00.txt` .. `data/ff.txt`, ~120 KB each, picked by a hash of the
@@ -26,6 +26,9 @@ Then open any subreddit, e.g. `reddit.com/r/linux`.
   search, so nothing is parsed. At most 8 shards (~1 MB) stay in memory.
 - `popup.html` has an on/off switch and the panel position (top or bottom of
   the sidebar, or floating), stored in `chrome.storage.local`.
+- Click Graph to explore up to three hops. Click a node to recenter or focus
+  the canvas and use arrow keys and Enter. Zoom or select a node to see
+  labels hidden in dense areas. Ctrl-click or middle-click to open Reddit.
 
 ## Permissions
 
@@ -35,7 +38,7 @@ Then open any subreddit, e.g. `reddit.com/r/linux`.
 
 ## Icons
 
-`scripts/make-icons.sh` renders `icons/` (needs ImageMagick).
+`scripts/make-icons.sh` renders `icons/` (needs rsvg-convert).
 
 ## Release
 

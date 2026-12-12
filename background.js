@@ -20,9 +20,15 @@ function load(shard) {
   } else {
     const file = `data/${shard.toString(16).padStart(2, '0')}.txt`;
     text = fetch(chrome.runtime.getURL(file))
-      .then((r) => (r.ok ? r.text() : ''))
+      .then((r) => {
+        if (!r.ok) throw new Error('Shard unavailable');
+        return r.text();
+      })
       .then((t) => '\n' + t) // so every line, including the first, starts with \n
-      .catch(() => '');
+      .catch(() => {
+        if (cache.get(shard) === text) cache.delete(shard);
+        return '';
+      });
   }
   cache.set(shard, text);
   if (cache.size > CACHE_SIZE) cache.delete(cache.keys().next().value);
@@ -35,11 +41,93 @@ async function related(name) {
   if (start === -1) return [];
   const from = start + name.length + 2;
   const end = text.indexOf('\n', from);
-  return text.slice(from, end === -1 ? undefined : end).split(' ');
+  return text.slice(from, end === -1 ? undefined : end).split(' ').filter((s) => /^\w+$/.test(s));
+}
+
+async function subgraph(startName, maxDepth = 2) {
+  const depthCap = Math.max(1, Math.min(3, Number(maxDepth) || 2));
+  const branchByDepth = depthCap === 1 ? [12] : depthCap === 2 ? [8, 4] : [6, 4, 3];
+  const MAX_NODES = 75;
+
+  const startKey = startName.toLowerCase();
+  const nodes = [{ key: startKey, name: startName, depth: 0 }];
+  const index = new Map([[startKey, 0]]);
+  const lists = new Map();
+  const treeEdges = new Set();
+
+  // BFS up to depthCap, adding up to `limit` *new* neighbors per node.
+  let cursor = 0;
+  while (cursor < nodes.length) {
+    const u = cursor;
+    const cur = nodes[cursor++];
+    if (cur.depth >= depthCap) continue;
+    const rel = await related(cur.key);
+    lists.set(cur.key, rel);
+    const limit = branchByDepth[cur.depth] || 0;
+    let added = 0;
+    for (let i = 0; i < rel.length && added < limit; i++) {
+      const name = rel[i];
+      const key = name.toLowerCase();
+      if (!index.has(key)) {
+        if (nodes.length >= MAX_NODES) break;
+        const v = nodes.length;
+        index.set(key, v);
+        nodes.push({ key, name, depth: cur.depth + 1 });
+        treeEdges.add(`${Math.min(u, v)}:${Math.max(u, v)}`);
+        added++;
+      }
+    }
+  }
+
+  // Fetch lists for leaf nodes too so cross-edges reveal clusters.
+  await Promise.all(
+    nodes.map(async (n) => {
+      if (!lists.has(n.key)) lists.set(n.key, await related(n.key));
+    })
+  );
+
+  // Keep all BFS tree edges plus strong cross-edges (top 6) so clusters stay readable.
+  const edges = [];
+  const seenEdge = new Set();
+  for (const n of nodes) {
+    const u = index.get(n.key);
+    const rel = lists.get(n.key) || [];
+    for (let rank = 0; rank < rel.length; rank++) {
+      const targetName = rel[rank];
+      const targetKey = targetName.toLowerCase();
+      const v = index.get(targetKey);
+      if (v === undefined || v === u) continue;
+      if (v === 0 && nodes[0].name === startKey) nodes[0].name = targetName;
+      const a = Math.min(u, v);
+      const b = Math.max(u, v);
+      const ek = `${a}:${b}`;
+      if (rank >= 6 && !treeEdges.has(ek)) continue;
+      if (!seenEdge.has(ek)) {
+        seenEdge.add(ek);
+        edges.push([a, b, rank]);
+      }
+    }
+  }
+
+  return {
+    center: nodes[0].name,
+    found: (lists.get(startKey) || []).length > 0,
+    nodes: nodes.map(({ name, depth }) => ({ name, depth })),
+    edges,
+  };
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg?.type !== 'related' || typeof msg.sub !== 'string' || !msg.sub) return;
-  related(msg.sub.toLowerCase()).then(sendResponse);
-  return true; // keep the channel open for the async response
+  if (msg?.type === 'related' && typeof msg.sub === 'string' && msg.sub) {
+    related(msg.sub.toLowerCase()).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === 'subgraph' && typeof msg.sub === 'string' && msg.sub) {
+    subgraph(msg.sub, msg.depth).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === 'openGraph' && typeof msg.sub === 'string' && msg.sub) {
+    const url = chrome.runtime.getURL(`graph.html?sub=${encodeURIComponent(msg.sub)}`);
+    chrome.tabs.create({ url });
+  }
 });

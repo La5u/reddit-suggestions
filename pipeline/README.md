@@ -37,8 +37,17 @@ disk; after extraction it can be deleted.
 node query.js linux AsahiLinux             # inspect results
 ```
 
-`run.sh` keeps the extracted pairs in `pipeline/work/pairs*.tsv.zst`, so re-running
-with different options skips extraction:
+Use a fresh work directory for each combined input because the cached
+pairs are named after the input path. To combine several
+newline-terminated dumps, stream them into a single run so the same author
+has one identifier across months and duplicate pairs count only once.
+
+```sh
+set -o pipefail
+cat RC_2026-{08,09,10}.zst | ./run.sh --work "$(mktemp -d ./work.XXXXXXXX)" /dev/stdin -- --shards 64 --max-gb 2
+```
+
+To customize scoring for one month:
 
 ```sh
 ./run.sh RC_2026-09.zst -- --min-overlap 3 --top 30 --scores

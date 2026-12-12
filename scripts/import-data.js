@@ -29,7 +29,10 @@ for (const f of fs.readdirSync(src)) {
   if (!/^[a-z0-9_]\.json$/.test(f)) continue;
   const data = JSON.parse(fs.readFileSync(path.join(src, f), 'utf8'));
   for (const [name, related] of Object.entries(data)) {
-    shards[shardOf(name)].push(`${name}\t${related.join(' ')}`);
+    if (!/^\w+$/.test(name)) continue;
+    const valid = related.filter((s) => /^\w+$/.test(s));
+    if (!valid.length) continue;
+    shards[shardOf(name)].push(`${name}\t${valid.join(' ')}`);
     subs++;
   }
 }

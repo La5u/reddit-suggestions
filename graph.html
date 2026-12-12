@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Similar Subreddits — Neighbor Graph</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #ffffff;
+        --surface: #f4f5f7;
+        --border: rgba(128, 128, 128, 0.28);
+        --text: #1a1a1b;
+        --muted: #666a70;
+        --accent: #ff4500;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0e1113;
+          --surface: #181c1f;
+          --border: rgba(255, 255, 255, 0.14);
+          --text: #e6e8ea;
+          --muted: #8e969e;
+        }
+      }
+      * { box-sizing: border-box; }
+      html, body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1.4 system-ui, -apple-system, sans-serif;
+      }
+      header {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        z-index: 10;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 14px;
+        background: color-mix(in srgb, var(--surface) 88%, transparent);
+        backdrop-filter: blur(8px);
+        border-bottom: 1px solid var(--border);
+      }
+      form {
+        display: flex;
+        align-items: center;
+        background: var(--bg);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 0 8px;
+      }
+      form span {
+        color: var(--muted);
+        user-select: none;
+      }
+      input[type='text'] {
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        padding: 6px 4px;
+        width: 170px;
+        outline: none;
+      }
+      form:focus-within, canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+      .hops {
+        display: inline-flex;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        overflow: hidden;
+      }
+      .hops button {
+        border: 0;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        font-size: 13px;
+        padding: 5px 10px;
+        cursor: pointer;
+      }
+      .hops button + button {
+        border-left: 1px solid var(--border);
+      }
+      .hops button[aria-pressed='true'] {
+        background: var(--accent);
+        color: #fff;
+        font-weight: 600;
+      }
+      .open-link {
+        color: inherit;
+        text-decoration: none;
+        font-size: 13px;
+        padding: 5px 10px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+      }
+      .open-link:hover {
+        background: var(--bg);
+      }
+      .meta {
+        margin-left: auto;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+        cursor: grab;
+      }
+      canvas.dragging { cursor: grabbing; }
+      canvas.pointer { cursor: pointer; }
+      #status {
+        position: fixed;
+        left: 14px;
+        bottom: 12px;
+        font-size: 12px;
+        color: var(--muted);
+        background: color-mix(in srgb, var(--surface) 85%, transparent);
+        padding: 5px 9px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        pointer-events: none;
+      }
+      #empty {
+        position: fixed;
+        inset: 0;
+        display: none;
+        place-items: center;
+        color: var(--muted);
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <form id="search" autocomplete="off">
+        <span>r/</span>
+        <input id="sub-input" type="text" placeholder="subreddit" aria-label="Subreddit name" />
+      </form>
+      <div class="hops" role="group" aria-label="Graph depth">
+        <button type="button" data-depth="1" aria-pressed="false">1 hop</button>
+        <button type="button" data-depth="2" aria-pressed="true">2 hops</button>
+        <button type="button" data-depth="3" aria-pressed="false">3 hops</button>
+      </div>
+      <a id="open-reddit" class="open-link" target="_blank" rel="noopener noreferrer">Open on Reddit ↗</a>
+      <span id="counts" class="meta"></span>
+    </header>
+    <canvas id="canvas" tabindex="0" aria-label="Subreddit graph. Use arrow keys to select and Enter to recenter."></canvas>
+    <span id="selection" role="status" style="position:absolute;clip-path:inset(50%)"></span>
+    <div id="empty"></div>
+    <div id="status">Click or use arrows and Enter to recenter · Ctrl/middle-click to open on Reddit · Drag to move/pan · Scroll to zoom</div>
+    <script src="graph.js"></script>
+  </body>
+</html>

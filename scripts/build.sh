@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(node -p 'require("./manifest.json").version')
-files=(manifest.json background.js content.js popup.html popup.js icons data)
+files=(manifest.json background.js content.js popup.html popup.js graph.html graph.js icons data)
 
 # build <browser> <manifest keys to delete...>
 build() {

@@ -1,0 +1,43 @@
+// Run with node --test scripts/extension.test.js
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+function background(fetch) {
+  const ctx = { fetch, chrome: { runtime: { getURL: (s) => s, onMessage: { addListener() {} } } } };
+  vm.runInNewContext(fs.readFileSync('background.js', 'utf8'), ctx);
+  return ctx;
+}
+
+test('failed shards are retried and invalid names never reach the graph', async () => {
+  let calls = 0;
+  const bg = background(async () => ({
+    ok: ++calls > 1,
+    text: () => 'linux\tUnix a:t5_123\n',
+  }));
+  assert.equal((await bg.related('linux')).length, 0);
+  assert.deepEqual([...await bg.related('linux')], ['Unix']);
+  assert.equal((await bg.subgraph('linux', 1)).nodes.length, 2);
+});
+
+test('every bundled list is reachable and contains valid targets', () => {
+  const bg = background();
+  const keys = new Set();
+  const targets = new Set();
+  for (let shard = 0; shard < 256; shard++) {
+    const file = 'data/' + shard.toString(16).padStart(2, '0') + '.txt';
+    for (const line of fs.readFileSync(file, 'utf8').trimEnd().split('\n')) {
+      const [key, list] = line.split('\t');
+      assert.match(key, /^[a-z0-9_]+$/);
+      assert.equal(bg.shardOf(key), shard);
+      assert.ok(!keys.has(key));
+      keys.add(key);
+      const names = list.toLowerCase().split(' ');
+      assert.equal(new Set([key, ...names]).size, names.length + 1);
+      for (const name of names) targets.add(name);
+    }
+  }
+  assert.equal(keys.size, require('../data/meta.json').subreddits);
+  for (const target of targets) assert.ok(keys.has(target), target);
+});

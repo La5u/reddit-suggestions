@@ -8,16 +8,30 @@ const SIDEBARS = ['#right-sidebar-container', '.side'];
 const SHOWN = 10;
 
 let current = null; // lowercase subreddit of the panel being shown
+let currentName = null; // display casing from URL
 let related = [];
 let expanded = false;
 let collapsed = false;
-let enabled = true;
+let enabled = false;
+let poll = null;
+let requestId = 0;
 let position = 'top'; // 'top' | 'bottom' | 'floating'
 let host = null;
 
 function applySettings(s) {
   if ('collapsed' in s) collapsed = !!s.collapsed;
-  if ('enabled' in s) enabled = s.enabled !== false;
+  if ('enabled' in s && enabled !== (s.enabled !== false)) {
+    enabled = s.enabled !== false;
+    if (enabled) {
+      poll = setInterval(check, 500);
+      check();
+    } else {
+      clearInterval(poll);
+      requestId++;
+      current = currentName = null;
+      related = [];
+    }
+  }
   if ('position' in s) {
     const p = ['top', 'bottom', 'floating'].includes(s.position) ? s.position : 'top';
     if (p !== position) {
@@ -28,7 +42,9 @@ function applySettings(s) {
   render();
 }
 
-chrome.storage.local.get(['collapsed', 'enabled', 'position']).then(applySettings);
+chrome.storage.local.get(['collapsed', 'enabled', 'position']).then((s) => {
+  applySettings({ enabled: true, ...s });
+});
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   const s = {};
@@ -42,11 +58,13 @@ function subFromUrl() {
 }
 
 function check() {
-  if (document.hidden) return; // background tabs do no work
+  if (!enabled || document.hidden) return; // background tabs do no work
   const sub = subFromUrl();
   const key = sub && sub.toLowerCase();
   if (key !== current) {
+    const id = ++requestId;
     current = key;
+    currentName = sub;
     related = [];
     expanded = false;
     render();
@@ -54,7 +72,7 @@ function check() {
     chrome.runtime
       .sendMessage({ type: 'related', sub })
       .then((list) => {
-        if (current !== key) return;
+        if (requestId !== id) return;
         // Names become URLs below, so only accept valid subreddit names.
         related = (list || []).filter((s) => /^[A-Za-z0-9_]+$/.test(s));
         render();
@@ -126,6 +144,11 @@ function render() {
   if (floating) panel.style.background = pageBackground();
   // Buttons are rebuilt on every render; remember which one had focus.
   const focused = root.activeElement?.dataset.id;
+  const graphBtn = el('button', { textContent: 'graph', title: 'Open neighbor graph' });
+  graphBtn.dataset.id = 'graph';
+  graphBtn.onclick = () => {
+    if (currentName) chrome.runtime.sendMessage({ type: 'openGraph', sub: currentName }).catch(() => {});
+  };
   const toggle = el('button', { textContent: collapsed ? 'show' : 'hide' });
   toggle.dataset.id = 'toggle';
   toggle.onclick = () => {
@@ -133,7 +156,9 @@ function render() {
     chrome.storage.local.set({ collapsed });
     render();
   };
-  panel.append(el('header', {}, el('h2', { textContent: 'Related communities' }), toggle));
+  panel.append(
+    el('header', {}, el('h2', { textContent: 'Related communities' }), el('div', { className: 'actions' }, graphBtn, toggle))
+  );
 
   if (!collapsed) {
     const ul = el('ul');
@@ -174,17 +199,17 @@ const STYLE = `
     width: 240px; max-height: 70vh; overflow: auto; margin: 0;
     box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
   header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .actions { display: flex; align-items: center; gap: 4px; }
   h2 { font-size: 12px; font-weight: 600; text-transform: uppercase;
     letter-spacing: 0.04em; opacity: 0.7; margin: 0; }
-  button { all: unset; cursor: pointer; opacity: 0.7; font-size: 12px; padding: 2px 4px; }
+  button { all: unset; cursor: pointer; opacity: 0.7; font-size: 12px; padding: 2px 4px; border-radius: 3px; }
   button:hover { opacity: 1; text-decoration: underline; }
+  button:focus-visible { opacity: 1; outline: 2px solid currentColor; outline-offset: 1px; }
   ul { list-style: none; margin: 8px 0 4px; padding: 0; }
   li { margin: 3px 0; }
   a { color: inherit; text-decoration: none; }
   a:hover { text-decoration: underline; }
 `;
 
-check();
-setInterval(check, 500);
 window.addEventListener('popstate', check);
 document.addEventListener('visibilitychange', check);

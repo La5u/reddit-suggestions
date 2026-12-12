@@ -23,7 +23,8 @@ while [[ $# -gt 0 ]]; do
     --out) out="$2"; shift 2 ;;
     --) shift; break ;;
     -*) echo "unknown option: $1" >&2; exit 2 ;;
-    *) dump="$1"; shift ;;
+    *) [[ -z "${dump:-}" ]] || { echo "Pass one dump or stream concatenated dumps via /dev/stdin" >&2; exit 2; }
+       dump="$1"; shift ;;
   esac
 done
 [[ -n "${dump:-}" ]] || { echo "usage: $0 [--limit N] [--work DIR] [--out DIR] DUMP.zst [-- similarity args]" >&2; exit 2; }
