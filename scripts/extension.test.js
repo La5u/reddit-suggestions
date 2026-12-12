@@ -27,6 +27,7 @@ test('failed shards are retried and invalid names never reach the graph', async 
 
 test('every bundled list is reachable and contains valid targets', () => {
   const bg = background();
+  const excluded = new Set(fs.readFileSync('pipeline/excluded-communities.txt', 'utf8').trim().split(/\s+/));
   const keys = new Set();
   const targets = new Set();
   for (let shard = 0; shard < 256; shard++) {
@@ -36,6 +37,7 @@ test('every bundled list is reachable and contains valid targets', () => {
       const [key, list] = line.split('\t');
       assert.match(key, /^[a-z0-9_]+$/);
       assert.equal(bg.shardOf(key), shard);
+      assert.ok(!excluded.has(key), key);
       assert.ok(!keys.has(key));
       keys.add(key);
       const names = list.toLowerCase().split(' ');

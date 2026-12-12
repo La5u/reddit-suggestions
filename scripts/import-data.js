@@ -23,14 +23,20 @@ function shardOf(name) {
   return (h >>> 0) & 255;
 }
 
+// Archived BANNED and PRIVATE communities, refreshed alongside the dataset.
+const excluded = new Set(
+  fs.readFileSync(path.join(__dirname, '../pipeline/excluded-communities.txt'), 'utf8').trim().split(/\s+/)
+);
+const allowed = (name) => /^\w+$/.test(name) && !excluded.has(name.toLowerCase());
+
 const shards = Array.from({ length: 256 }, () => []);
 let subs = 0;
 for (const f of fs.readdirSync(src)) {
   if (!/^[a-z0-9_]\.json$/.test(f)) continue;
   const data = JSON.parse(fs.readFileSync(path.join(src, f), 'utf8'));
   for (const [name, related] of Object.entries(data)) {
-    if (!/^\w+$/.test(name)) continue;
-    const valid = related.filter((s) => /^\w+$/.test(s));
+    if (!allowed(name)) continue;
+    const valid = related.filter(allowed);
     if (!valid.length) continue;
     shards[shardOf(name)].push(`${name}\t${valid.join(' ')}`);
     subs++;
