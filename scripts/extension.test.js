@@ -28,6 +28,7 @@ test('every bundled list is reachable and contains valid targets', () => {
   for (let shard = 0; shard < 256; shard++) {
     const file = 'data/' + shard.toString(16).padStart(2, '0') + '.txt';
     for (const line of fs.readFileSync(file, 'utf8').trimEnd().split('\n')) {
+      if (!line) continue; // Small datasets can leave a shard empty.
       const [key, list] = line.split('\t');
       assert.match(key, /^[a-z0-9_]+$/);
       assert.equal(bg.shardOf(key), shard);
