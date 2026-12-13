@@ -38,7 +38,15 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
             stats_box = page.locator('#stats').bounding_box()
             panel = page.locator('.panel.info').bounding_box()
             divider = page.locator('#divider').bounding_box()
-            assert stats_box['y'] + stats_box['height'] <= panel['y']
+            assert stats_box['y'] + stats_box['height'] + 16 <= panel['y']
+            heading = page.locator('.panel h2').bounding_box()
+            assert heading['x'] - panel['x'] == 16
+            assert heading['y'] - panel['y'] == 17
+            styles = page.locator('.actions button').evaluate_all('''buttons => buttons.map(button => {
+                const s = getComputedStyle(button);
+                return [s.color, s.fontWeight, s.fontSize];
+            })''')
+            assert len(styles) == 2 and styles[0] == styles[1]
             assert panel['y'] + panel['height'] <= divider['y']
         print('Sidebar geometry passed for all four layouts')
     finally:

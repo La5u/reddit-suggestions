@@ -297,7 +297,9 @@ const STYLE = `
     --line: var(--color-neutral-border-weak, color-mix(in srgb, currentColor 12%, transparent));
   }
   .panel { color: var(--color-neutral-content, inherit); }
-  .embedded { padding: 16px 12px; border-block-start: 1px solid var(--line); }
+  /* The original divider keeps its margin below us. Restore the same
+     breathing room between the stats and our new divider. */
+  .embedded { margin-block-start: 16px; padding: 13px 16px 0; border-block-start: 1px solid var(--line); }
   .card {
     background: var(--color-neutral-background-weak, var(--surface));
     border-radius: var(--radius-4, 16px); padding: 16px 12px; margin-block-end: 16px;
@@ -313,7 +315,6 @@ const STYLE = `
   button { all: unset; cursor: pointer; color: var(--muted); font-size: 12px; line-height: 16px;
     padding: 3px 5px; border-radius: 999px; }
   button:hover, a:hover { background: var(--color-neutral-background-hover, color-mix(in srgb, currentColor 7%, transparent)); }
-  [data-id="graph"] { color: var(--color-neutral-content-strong, inherit); font-weight: 600; }
   button:focus-visible, a:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
   ul { list-style: none; margin: 8px 0 0; padding: 0; }
   li { margin: 0; }
