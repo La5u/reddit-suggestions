@@ -66,6 +66,9 @@ async function subgraph(startName, maxDepth = 2, filters = {}) {
   const MAX_NODES = 75;
 
   const startKey = startName.toLowerCase();
+  if (!filters.showAdult && describe(startKey).adult !== false && (await related(startKey)).length) {
+    return { found: false, filtered: true, nodes: [], edges: [] };
+  }
   const nodes = [{ key: startKey, name: startName, depth: 0 }];
   const index = new Map([[startKey, 0]]);
   const lists = new Map();
@@ -137,12 +140,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'related' && typeof msg.sub === 'string' && msg.sub) {
     chrome.storage.local.get('showAdult')
       .then(recommendations)
-      .then(({ lookup }) => lookup(msg.sub.toLowerCase())).then(sendResponse);
+      .then(({ lookup }) => lookup(msg.sub.toLowerCase())).then(sendResponse, () => sendResponse(null));
     return true;
   }
   if (msg?.type === 'subgraph' && typeof msg.sub === 'string' && msg.sub) {
     chrome.storage.local.get('showAdult')
-      .then(s => subgraph(msg.sub, msg.depth, s)).then(sendResponse);
+      .then(s => subgraph(msg.sub, msg.depth, s)).then(sendResponse, () => sendResponse(null));
     return true;
   }
   if (msg?.type === 'openGraph' && typeof msg.sub === 'string' && msg.sub) {

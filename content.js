@@ -20,6 +20,10 @@ let openPath = '';
 let byMembers = false;
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 let host = null;
+let observedRail = null;
+let placementDirty = true;
+const railObserver = new MutationObserver(() => { placementDirty = true; });
+const observeOptions = { childList: true, subtree: true, characterData: true };
 
 function applySettings(s) {
   if ('sort' in s) byMembers = s.sort === 'members';
@@ -68,6 +72,22 @@ function subFromUrl() {
   return m && m[1].toLowerCase() !== 'all' && m[1].toLowerCase() !== 'popular' ? m[1] : null;
 }
 
+async function requestRelated(sub, id) {
+  for (const delay of [0, 500, 1500]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    if (requestId !== id || !chrome.runtime?.id) return;
+    let list;
+    try {
+      list = await chrome.runtime.sendMessage({ type: 'related', sub });
+    } catch { continue; }
+    if (requestId !== id) return;
+    if (!Array.isArray(list)) continue;
+    related = list.filter(row => /^[A-Za-z0-9_]+$/.test(row.name));
+    render();
+    return;
+  }
+}
+
 function check() {
   if (!enabled || document.hidden) return; // background tabs do no work
   const sub = subFromUrl();
@@ -80,15 +100,7 @@ function check() {
     expanded = false;
     render();
     if (!sub) return;
-    chrome.runtime
-      .sendMessage({ type: 'related', sub })
-      .then((list) => {
-        if (requestId !== id) return;
-        // Names become URLs below, so only accept valid subreddit names.
-        related = (list || []).filter((s) => /^[A-Za-z0-9_]+$/.test(s.name));
-        render();
-      })
-      .catch(() => {});
+    requestRelated(sub, id);
     return;
   }
   // Reddit re-renders and lazily fills the sidebar; put the panel back if needed.
@@ -97,6 +109,7 @@ function check() {
   if (!sidebar) {
     if (!host.isConnected || !host.dataset.floating) mount();
   } else if (position === 'info') {
+    if (!placementDirty && host.isConnected && sidebar === observedRail) return;
     const { parent, anchor } = communityInfo(sidebar);
     if (host.parentNode !== parent || host.previousElementSibling !== anchor) mount();
   } else if (host.parentElement !== sidebar || host.previousElementSibling) {
@@ -119,7 +132,10 @@ function sidebarLabels(sidebar) {
       } else if (child.nodeType === Node.ELEMENT_NODE && child !== host &&
                  !child.matches('script, style, template, [hidden]')) {
         if (child.matches('hr, [role="separator"], shreddit-divider')) labels.divider = child;
-        if (child.shadowRoot) visit(child.shadowRoot);
+        if (child.shadowRoot) {
+          railObserver.observe(child.shadowRoot, observeOptions);
+          visit(child.shadowRoot);
+        }
         visit(child);
       }
       if (labels.bookmarks) break;
@@ -135,6 +151,10 @@ function previousWidget(node) {
 }
 
 function communityInfo(sidebar) {
+  railObserver.disconnect();
+  observedRail = sidebar;
+  placementDirty = false;
+  railObserver.observe(sidebar, observeOptions);
   const { visitors, contributions, bookmarks, divider } = sidebarLabels(sidebar);
   const up = node => node.parentNode || node.host;
   // The last divider before Bookmarks is the insertion point. Ignore any
@@ -162,7 +182,7 @@ function communityInfo(sidebar) {
       }
     }
   }
-  if (!block) return firstBox(sidebar);
+  if (!block || block === sidebar) return firstBox(sidebar);
   if (block.matches?.('.titlebox')) block = block.closest('.spacer') || block;
   while (block.parentNode !== sidebar) {
     if (block.host) { block = block.host; continue; }
@@ -195,6 +215,8 @@ function findSidebar() {
 }
 
 function mount() {
+  railObserver.disconnect();
+  observedRail = null;
   const sidebar = position === 'floating' ? null : findSidebar();
   if (sidebar) {
     delete host.dataset.floating;
@@ -212,6 +234,8 @@ function mount() {
 
 function render() {
   if (!enabled || !current || !related.length) {
+    railObserver.disconnect();
+    observedRail = null;
     host?.remove();
     return;
   }

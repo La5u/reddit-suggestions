@@ -28,7 +28,7 @@ test('failed shards are retried and invalid names never reach the graph', async 
 test('age preference covers sidebar and graph, retaining unknown counts only on opt-in', async () => {
   const bg = background(async () => ({
     ok: true, text: () => 'linux\tSafe Adult Unknown\n',
-    json: () => ({ safe: [0, false], adult: [123, true] }),
+    json: () => ({ linux: [1000, false], safe: [0, false], adult: [123, true] }),
   }));
   const rows = await (await bg.recommendations({})).lookup('linux');
   assert.equal(rows.length, 1);
@@ -40,6 +40,20 @@ test('age preference covers sidebar and graph, retaining unknown counts only on 
   assert.equal(graph.nodes.length, 4);
   assert.equal(graph.nodes[2].adult, true);
   assert.equal(graph.nodes[3].members, null);
+});
+
+test('filtered graph centers cannot reveal adult or unrated communities', async () => {
+  const bg = background(async () => ({
+    ok: true, text: () => 'adult\tSafe\nunknown\tSafe\n',
+    json: () => ({ safe: [10, false], adult: [123, true] }),
+  }));
+  for (const center of ['adult', 'unknown']) {
+    const hidden = await bg.subgraph(center, 1);
+    assert.ok(hidden.filtered);
+    assert.equal(hidden.nodes.length, 0);
+    assert.equal((await bg.subgraph(center, 1, { showAdult: true })).nodes.length, 2);
+  }
+  assert.equal((await bg.subgraph('missing', 1)).found, false);
 });
 
 test('every bundled list is reachable and contains valid targets', () => {

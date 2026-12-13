@@ -11,6 +11,7 @@ const hopButtons = [...document.querySelectorAll('.hops button')];
 let loadId = 0;
 const selection = document.getElementById('selection');
 let currentSub = '';
+let filteredCenter = false;
 let currentDepth = 2;
 let openPath = '';
 
@@ -56,7 +57,7 @@ function redditUrl(name) {
 }
 
 function updateOpenLink() {
-  if (!currentSub) {
+  if (!currentSub || filteredCenter) {
     openLink.hidden = true;
     return;
   }
@@ -281,6 +282,7 @@ async function loadSub(sub, depth = currentDepth, push = true) {
   const id = ++loadId;
   depth = [1, 2, 3].includes(depth) ? depth : 2;
   currentSub = clean;
+  filteredCenter = true;
   currentDepth = depth;
   subInput.value = clean;
   hopButtons.forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.depth) === depth)));
@@ -296,6 +298,8 @@ async function loadSub(sub, depth = currentDepth, push = true) {
 
   const data = await chrome.runtime.sendMessage({ type: 'subgraph', sub: clean, depth }).catch(() => null);
   if (id !== loadId) return;
+  filteredCenter = !!data?.filtered;
+  updateOpenLink();
   hovered = dragged = -1;
   panning = false;
   selection.textContent = '';
@@ -305,7 +309,11 @@ async function loadSub(sub, depth = currentDepth, push = true) {
     edges = [];
     adjacency = [];
     countsEl.textContent = '';
-    emptyEl.textContent = data ? `No data found for r/${clean}` : 'Graph unavailable. Try again.';
+    if (data?.filtered) {
+      emptyEl.textContent = 'This community is hidden by your 18+ and unrated setting.';
+    } else {
+      emptyEl.textContent = data ? `No data found for r/${clean}` : 'Graph unavailable. Try again.';
+    }
     emptyEl.style.display = 'grid';
     draw();
     return;
@@ -405,6 +413,13 @@ canvas.addEventListener('pointermove', (e) => {
     canvas.classList.toggle('pointer', hovered !== -1);
     draw();
   }
+});
+
+canvas.addEventListener('pointercancel', () => {
+  dragged = -1;
+  panning = false;
+  pointerDownPos = lastPointer = null;
+  canvas.classList.remove('dragging');
 });
 
 canvas.addEventListener('pointerup', (e) => {
