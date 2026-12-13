@@ -98,39 +98,80 @@ function check() {
     if (!host.isConnected || !host.dataset.floating) mount();
   } else if (position === 'info') {
     const { parent, anchor } = communityInfo(sidebar);
-    if (host.parentElement !== parent || host.previousElementSibling !== anchor) mount();
+    if (host.parentNode !== parent || host.previousElementSibling !== anchor) mount();
   } else if (host.parentElement !== sidebar || host.previousElementSibling) {
     mount();
   }
 }
 
-// Keep both columns together, even when the entire sidebar is one card.
+// Walk open component roots as well as ordinary markup. A custom element's
+// textContent alone can omit all the labels Reddit actually displays.
+function sidebarLabels(sidebar) {
+  const labels = {};
+  function visit(root) {
+    for (const child of root.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        const text = child.data.trim();
+        if (/weekly\s*(visitors|contributions)/i.test(text)) labels.divider = null;
+        if (/weekly\s*visitors/i.test(text)) labels.visitors = root;
+        if (/weekly\s*contributions/i.test(text)) labels.contributions = root;
+        if (/^community\s*bookmarks$/i.test(text)) labels.bookmarks = root;
+      } else if (child.nodeType === Node.ELEMENT_NODE && child !== host &&
+                 !child.matches('script, style, template, [hidden]')) {
+        if (child.matches('hr, [role="separator"], shreddit-divider')) labels.divider = child;
+        if (child.shadowRoot) visit(child.shadowRoot);
+        visit(child);
+      }
+      if (labels.bookmarks) break;
+    }
+  }
+  visit(sidebar);
+  return labels;
+}
+
+function previousWidget(node) {
+  const prev = node.previousElementSibling;
+  return prev === host ? prev.previousElementSibling : prev;
+}
+
 function communityInfo(sidebar) {
-  const hasStats = node => {
-    const text = node.textContent;
-    return /weekly\s+visitors/i.test(text) && /weekly\s+contributions/i.test(text);
-  };
-  let block = sidebar;
-  while (true) {
-    const child = [...block.children].find(el => el !== host &&
-      !el.matches('script, style, template, [hidden]') && hasStats(el));
-    if (!child) break;
-    block = child;
+  const { visitors, contributions, bookmarks, divider } = sidebarLabels(sidebar);
+  const up = node => node.parentNode || node.host;
+  // The last divider before Bookmarks is the insertion point. Ignore any
+  // earlier dividers above the stats, even with wrappers between sections.
+  if (bookmarks && divider) {
+    return { parent: divider.parentNode, anchor: previousWidget(divider) };
   }
-  if (block === sidebar) {
-    block = sidebar.querySelector('shreddit-subreddit-stats, [data-testid="community-stats"], .titlebox') ||
-      sidebar.querySelector('.spacer');
-    if (!block) return firstBox(sidebar);
-    if (block.matches('.titlebox')) block = block.closest('.spacer') || block;
+
+  // Keep the entire stats row intact, including separately rendered columns.
+  let block;
+  if (visitors && contributions) {
+    const ancestors = new Set();
+    for (let n = visitors; n && n !== sidebar; n = up(n)) ancestors.add(n);
+    for (let n = contributions; n && n !== sidebar; n = up(n)) {
+      if (ancestors.has(n)) { block = n; break; }
+    }
+    if (!block) block = contributions;
   }
-  // Step out of the stats wrapper before the next widget or divider.
-  while (block.parentElement !== sidebar) {
+  block ||= sidebar.querySelector('shreddit-subreddit-stats, [data-testid="community-stats"], .titlebox, .spacer');
+  if (!block && bookmarks) {
+    for (let node = bookmarks; node && node !== sidebar; node = up(node)) {
+      const prev = previousWidget(node);
+      if (prev && !prev.matches('svg, button, span, [hidden], script, style')) {
+        return { parent: node.parentNode, anchor: prev };
+      }
+    }
+  }
+  if (!block) return firstBox(sidebar);
+  if (block.matches?.('.titlebox')) block = block.closest('.spacer') || block;
+  while (block.parentNode !== sidebar) {
+    if (block.host) { block = block.host; continue; }
     let next = block.nextElementSibling;
     if (next === host) next = next.nextElementSibling;
-    if (next) break;
-    block = block.parentElement;
+    if (next || (block.parentElement && parseFloat(getComputedStyle(block.parentElement).borderBottomWidth))) break;
+    block = block.parentNode;
   }
-  return { parent: block.parentElement, anchor: block };
+  return { parent: block.parentNode, anchor: block };
 }
 
 // A wrapper may contain the entire rail, or just its footer.
