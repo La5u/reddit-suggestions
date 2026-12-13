@@ -25,6 +25,27 @@ let rafId = null;
 let panX = 0;
 let panY = 0;
 let zoom = 1;
+let spreadX = 1;
+let spreadY = 1;
+
+// Project the settled layout into the available space without stretching
+// circles or text. Keep this transform fixed while the user moves nodes.
+function fitGraph() {
+  if (!nodes.length) return;
+  const xs = nodes.map(n => n.x);
+  const ys = nodes.map(n => n.y);
+  const left = Math.min(...xs), right = Math.max(...xs);
+  const top = Math.min(...ys), bottom = Math.max(...ys);
+  const width = window.innerWidth;
+  const header = document.querySelector('header').getBoundingClientRect().bottom;
+  const footer = document.getElementById('status').getBoundingClientRect().top;
+  const height = Math.max(80, footer - header);
+  spreadX = Math.min(2.8, (width - Math.min(300, width * .32)) / Math.max(1, right - left));
+  spreadY = Math.min(2.6, (height - Math.min(130, height * .32)) / Math.max(1, bottom - top));
+  panX = width / 2 - (left + right) * spreadX / 2;
+  panY = header + height / 2 - 6 - (top + bottom) * spreadY / 2;
+  zoom = 1;
+}
 
 // Interaction state
 let hovered = -1;
@@ -89,6 +110,7 @@ function resize() {
   canvas.width = Math.round(w * dpr);
   canvas.height = Math.round(h * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  fitGraph();
   draw();
 }
 window.addEventListener('resize', resize);
@@ -103,8 +125,8 @@ function nodeAt(sx, sy) {
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
     const r = (RADII[n.depth] || 5) + 5 / zoom;
-    const dx = x - n.x;
-    const dy = y - n.y;
+    const dx = x - n.x * spreadX;
+    const dy = y - n.y * spreadY;
     if (dx * dx + dy * dy <= r * r) return i;
   }
   return -1;
@@ -126,7 +148,7 @@ function initPositions(rawNodes) {
 
 function stepPhysics() {
   const N = nodes.length;
-  if (!N) return;
+  if (!N) { alpha = 0; return; }
 
   const repel = 3600;
   const springK = 0.045;
@@ -203,12 +225,15 @@ function draw() {
   const hasHover = hovered !== -1;
   const hiSet = hasHover ? adjacency[hovered] : null;
 
-  // Edges
+  const points = nodes.map(n => ({ ...n, x: n.x * spreadX, y: n.y * spreadY }));
+  // Keep the strongest connections and reveal the full neighborhood on hover.
   for (let i = 0; i < edges.length; i++) {
-    const [u, v] = edges[i];
-    const a = nodes[u];
-    const b = nodes[v];
+    const [u, v, rank] = edges[i];
+    const a = points[u];
+    const b = points[v];
     const isHi = hasHover && (u === hovered || v === hovered);
+    if (!hasHover && u && v && rank >= 2 && a.depth === b.depth) continue;
+    ctx.globalAlpha = hasHover || !u || !v ? 1 : rank < 2 ? .72 : .34;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
@@ -219,7 +244,7 @@ function draw() {
 
   // Nodes
   for (let i = nodes.length - 1; i >= 0; i--) {
-    const n = nodes[i];
+    const n = points[i];
     const r = RADII[n.depth] || 5;
     const isActive = !hasHover || i === hovered || hiSet.has(i);
     ctx.beginPath();
@@ -233,28 +258,41 @@ function draw() {
   }
 
   // Give the selected node and the center first pick of label space.
-  const boxes = [];
+  const boxes = points.map(n => {
+    const r = (RADII[n.depth] || 5) + 1 / zoom;
+    return { left: n.x - r, right: n.x + r, top: n.y - r, bottom: n.y + r };
+  });
   const order = Array.from(nodes.keys());
   if (hasHover) order.unshift(...order.splice(hovered, 1));
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   for (const i of order) {
-    const n = nodes[i];
+    const n = points[i];
     const r = RADII[n.depth] || 5;
     const isActive = !hasHover || i === hovered || hiSet.has(i);
-    const fontSize = (n.depth === 0 ? 13 : n.depth === 1 ? 11.5 : 10.5) / Math.pow(zoom, 0.35);
+    const fontSize = (n.depth === 0 ? 15 : n.depth === 1 ? 13 : 12) / Math.pow(zoom, 0.35);
     ctx.font = `${n.depth === 0 || i === hovered ? '600 ' : ''}${fontSize}px system-ui, sans-serif`;
     ctx.globalAlpha = 1;
     ctx.fillStyle = isActive ? p.text : p.mutedText;
     const label = nodeLabel(n);
     const half = ctx.measureText(label).width / 2 + 3 / zoom;
-    const left = n.x - half;
-    const right = n.x + half;
-    const top = n.y + r + 3 / zoom;
-    const bottom = top + fontSize * 1.3;
-    if (boxes.some((b) => left < b.right && right > b.left && top < b.bottom && bottom > b.top)) continue;
-    boxes.push({ left, right, top, bottom });
-    ctx.fillText(label, n.x, top);
+    const x = Math.max(half - panX / zoom, Math.min(n.x, (w - panX) / zoom - half));
+    if (Math.abs(x - n.x) > half) continue;
+    const left = x - half;
+    const right = x + half;
+    const height = fontSize * 1.3;
+    const gap = r + 4 / zoom;
+    for (const top of [n.y + gap, n.y - gap - height]) {
+      const bottom = top + height;
+      if (i !== hovered && boxes.some(b => left < b.right && right > b.left && top < b.bottom && bottom > b.top)) continue;
+      boxes.push({ left, right, top, bottom });
+      ctx.lineWidth = 4 / zoom;
+      ctx.strokeStyle = p.bg;
+      ctx.lineJoin = 'round';
+      ctx.strokeText(label, x, top);
+      ctx.fillText(label, x, top);
+      break;
+    }
   }
 
   ctx.restore();
@@ -333,13 +371,11 @@ async function loadSub(sub, depth = currentDepth, push = true) {
     adjacency[v].add(u);
   }
 
-  // Center viewport
-  panX = window.innerWidth / 2;
-  panY = window.innerHeight / 2 + 24;
-  zoom = depth === 1 ? 1.2 : depth === 2 ? 0.95 : 0.78;
-
   countsEl.textContent = `${nodes.length} subreddits · ${edges.length} links`;
-  startSim(1);
+  // Bound the initial simulation to the same cooling schedule as dragging.
+  alpha = 1;
+  while (alpha > 0) stepPhysics();
+  fitGraph();
   draw();
 }
 
@@ -356,8 +392,8 @@ canvas.addEventListener('keydown', (e) => {
   hovered = hovered < 0 ? 0 : (hovered + delta + nodes.length) % nodes.length;
   const n = nodes[hovered];
   selection.textContent = nodeLabel(n);
-  panX = window.innerWidth / 2 - n.x * zoom;
-  panY = window.innerHeight / 2 - n.y * zoom;
+  panX = window.innerWidth / 2 - n.x * spreadX * zoom;
+  panY = window.innerHeight / 2 - n.y * spreadY * zoom;
   draw();
 });
 
@@ -390,8 +426,8 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   if (dragged !== -1) {
     const { x, y } = worldFromScreen(e.clientX, e.clientY);
-    nodes[dragged].x = x;
-    nodes[dragged].y = y;
+    nodes[dragged].x = x / spreadX;
+    nodes[dragged].y = y / spreadY;
     if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 4) didMove = true;
     startSim(0.25);
     draw();
