@@ -70,7 +70,7 @@ chrome.storage.local.get(['topAll', 'openPath']).then((s) => {
   updateOpenLink();
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && (changes.showAdult || changes.showUnrated) && currentSub) loadSub(currentSub, currentDepth, false);
+  if (area === 'local' && changes.showAdult && currentSub) loadSub(currentSub, currentDepth, false);
   if (area === 'local' && 'openPath' in changes) {
     openPath = changes.openPath.newValue || '';
     updateOpenLink();

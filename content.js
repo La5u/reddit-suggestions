@@ -1,5 +1,5 @@
 // Shows a "Related communities" panel on subreddit pages. Goes at the top or after
-// the first sidebar box (new and old Reddit), or floats in the bottom-right
+// community info (new and old Reddit), or floats in the bottom-right
 // corner if chosen or if no sidebar is found. Reddit is a single-page app, so the URL is polled
 // (cheap, and skipped while the tab is hidden).
 
@@ -15,7 +15,7 @@ let collapsed = false;
 let enabled = false;
 let poll = null;
 let requestId = 0;
-let position = 'top'; // 'top' | 'bottom' | 'floating'
+let position = 'info'; // 'top' | 'info' | 'floating'
 let openPath = '';
 let byMembers = false;
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
@@ -23,7 +23,7 @@ let host = null;
 
 function applySettings(s) {
   if ('sort' in s) byMembers = s.sort === 'members';
-  if (('showAdult' in s || 'showUnrated' in s) && enabled) {
+  if ('showAdult' in s && enabled) {
     requestId++;
     current = null;
     related = [];
@@ -44,7 +44,7 @@ function applySettings(s) {
   }
   if ('openPath' in s) openPath = s.openPath || '';
   if ('position' in s) {
-    const p = ['top', 'bottom', 'floating'].includes(s.position) ? s.position : 'top';
+    const p = ['top', 'floating'].includes(s.position) ? s.position : 'info';
     if (p !== position) {
       position = p;
       if (host?.isConnected) return mount();
@@ -96,12 +96,41 @@ function check() {
   const sidebar = position === 'floating' ? null : findSidebar();
   if (!sidebar) {
     if (!host.isConnected || !host.dataset.floating) mount();
-  } else if (position === 'bottom') {
-    const { parent, anchor } = firstBox(sidebar);
+  } else if (position === 'info') {
+    const { parent, anchor } = communityInfo(sidebar);
     if (host.parentElement !== parent || host.previousElementSibling !== anchor) mount();
   } else if (host.parentElement !== sidebar || host.previousElementSibling) {
     mount();
   }
+}
+
+// Keep both columns together, even when the entire sidebar is one card.
+function communityInfo(sidebar) {
+  const hasStats = node => {
+    const text = node.textContent;
+    return /weekly\s+visitors/i.test(text) && /weekly\s+contributions/i.test(text);
+  };
+  let block = sidebar;
+  while (true) {
+    const child = [...block.children].find(el => el !== host &&
+      !el.matches('script, style, template, [hidden]') && hasStats(el));
+    if (!child) break;
+    block = child;
+  }
+  if (block === sidebar) {
+    block = sidebar.querySelector('shreddit-subreddit-stats, [data-testid="community-stats"], .titlebox') ||
+      sidebar.querySelector('.spacer');
+    if (!block) return firstBox(sidebar);
+    if (block.matches('.titlebox')) block = block.closest('.spacer') || block;
+  }
+  // Step out of the stats wrapper before the next widget or divider.
+  while (block.parentElement !== sidebar) {
+    let next = block.nextElementSibling;
+    if (next === host) next = next.nextElementSibling;
+    if (next) break;
+    block = block.parentElement;
+  }
+  return { parent: block.parentElement, anchor: block };
 }
 
 // A wrapper may contain the entire rail, or just its footer.
@@ -128,8 +157,8 @@ function mount() {
   const sidebar = position === 'floating' ? null : findSidebar();
   if (sidebar) {
     delete host.dataset.floating;
-    if (position === 'bottom') {
-      const { parent, anchor } = firstBox(sidebar);
+    if (position === 'info') {
+      const { parent, anchor } = communityInfo(sidebar);
       if (anchor) anchor.after(host);
       else parent.prepend(host);
     } else sidebar.prepend(host);
@@ -228,7 +257,7 @@ const STYLE = `
     border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
     border-radius: 12px; padding: 10px 14px; margin: 0 0 16px;
   }
-  .bottom { margin: 12px 0 16px; }
+  .info { margin: 12px 0 16px; }
   .floating { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647;
     width: 240px; max-height: 70vh; overflow: auto; margin: 0;
     box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }

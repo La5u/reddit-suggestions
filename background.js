@@ -45,7 +45,7 @@ async function related(name) {
 }
 
 let metadata;
-async function recommendations({ showAdult, showUnrated }) {
+async function recommendations({ showAdult }) {
   metadata ??= fetch(chrome.runtime.getURL('data/communities.json'))
     .then(r => r.json()).catch(() => { metadata = null; return {}; });
   const info = await metadata;
@@ -54,7 +54,7 @@ async function recommendations({ showAdult, showUnrated }) {
     return { name, members: row?.[0] ?? null, adult: row?.[1] ?? null };
   };
   const lookup = async key => (await related(key)).map(describe)
-    .filter(row => row.adult === null ? showUnrated : !row.adult || showAdult);
+    .filter(row => showAdult || row.adult === false);
   return { describe, lookup };
 }
 
@@ -135,13 +135,13 @@ async function subgraph(startName, maxDepth = 2, filters = {}) {
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'related' && typeof msg.sub === 'string' && msg.sub) {
-    chrome.storage.local.get(['showAdult', 'showUnrated'])
+    chrome.storage.local.get('showAdult')
       .then(recommendations)
       .then(({ lookup }) => lookup(msg.sub.toLowerCase())).then(sendResponse);
     return true;
   }
   if (msg?.type === 'subgraph' && typeof msg.sub === 'string' && msg.sub) {
-    chrome.storage.local.get(['showAdult', 'showUnrated'])
+    chrome.storage.local.get('showAdult')
       .then(s => subgraph(msg.sub, msg.depth, s)).then(sendResponse);
     return true;
   }

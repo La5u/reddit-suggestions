@@ -3,7 +3,6 @@ const settings = document.getElementById('settings');
 const position = document.getElementById('position');
 const showAdult = document.getElementById('showAdult');
 const sort = document.getElementById('sort');
-const showUnrated = document.getElementById('showUnrated');
 const openSort = document.getElementById('openSort');
 const period = document.getElementById('period');
 
@@ -13,15 +12,14 @@ function syncPeriod() {
 }
 document.getElementById('version').textContent = 'v' + chrome.runtime.getManifest().version;
 
-chrome.storage.local.get(['enabled', 'position', 'topAll', 'sort', 'showAdult', 'showUnrated', 'openPath', 'period']).then((s) => {
+chrome.storage.local.get(['enabled', 'position', 'topAll', 'sort', 'showAdult', 'openPath', 'period']).then((s) => {
   enabled.checked = s.enabled !== false;
   settings.disabled = !enabled.checked;
-  const value = ['bottom', 'floating'].includes(s.position) ? s.position : 'top';
+  const value = ['top', 'floating'].includes(s.position) ? s.position : 'info';
   position.querySelector(`input[value="${value}"]`).checked = true;
   openSort.value = s.openPath?.split('/')[0] ?? (s.topAll ? 'top' : '');
   period.value = s.period || 'all';
   syncPeriod();
-  showUnrated.checked = !!s.showUnrated;
   sort.value = s.sort === 'members' ? 'members' : 'relevance';
   showAdult.checked = !!s.showAdult;
   enabled.disabled = false;
@@ -34,7 +32,6 @@ enabled.onchange = () => {
 position.onchange = (e) => chrome.storage.local.set({ position: e.target.value });
 sort.onchange = () => chrome.storage.local.set({ sort: sort.value });
 showAdult.onchange = () => chrome.storage.local.set({ showAdult: showAdult.checked });
-showUnrated.onchange = () => chrome.storage.local.set({ showUnrated: showUnrated.checked });
 openSort.onchange = period.onchange = () => {
   syncPeriod();
   const mode = openSort.value;
