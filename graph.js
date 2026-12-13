@@ -70,11 +70,16 @@ chrome.storage.local.get(['topAll']).then((s) => {
   updateOpenLink();
 });
 chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.showAdult && currentSub) loadSub(currentSub, currentDepth, false);
   if (area === 'local' && 'topAll' in changes) {
     topAll = !!changes.topAll.newValue;
     updateOpenLink();
   }
 });
+
+function nodeLabel(n) {
+  return 'r/' + n.name + (n.adult === null ? ' · Unrated' : n.adult ? ' · 18+' : '');
+}
 
 function resize() {
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -240,7 +245,7 @@ function draw() {
     ctx.font = `${n.depth === 0 || i === hovered ? '600 ' : ''}${fontSize}px system-ui, sans-serif`;
     ctx.globalAlpha = 1;
     ctx.fillStyle = isActive ? p.text : p.mutedText;
-    const label = `r/${n.name}`;
+    const label = nodeLabel(n);
     const half = ctx.measureText(label).width / 2 + 3 / zoom;
     const left = n.x - half;
     const right = n.x + half;
@@ -342,7 +347,7 @@ canvas.addEventListener('keydown', (e) => {
   e.preventDefault();
   hovered = hovered < 0 ? 0 : (hovered + delta + nodes.length) % nodes.length;
   const n = nodes[hovered];
-  selection.textContent = 'r/' + n.name;
+  selection.textContent = nodeLabel(n);
   panX = window.innerWidth / 2 - n.x * zoom;
   panY = window.innerHeight / 2 - n.y * zoom;
   draw();

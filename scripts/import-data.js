@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Converts pipeline output into the extension's data files.
-//   node scripts/import-data.js pipeline/out
+//   node scripts/import-data.js pipeline/out [community-metadata.json]
 //
 // Writes data/00.txt .. data/ff.txt: 256 shards picked by a hash of the
 // lowercase subreddit name, so each lookup loads one ~100 KB file. Each line
@@ -23,13 +23,16 @@ function shardOf(name) {
   return (h >>> 0) & 255;
 }
 
-// Archived BANNED and PRIVATE communities, refreshed alongside the dataset.
+// Archived banned/private names plus RedditGames (reported not found).
 const excluded = new Set(
   fs.readFileSync(path.join(__dirname, '../pipeline/excluded-communities.txt'), 'utf8').trim().split(/\s+/)
 );
 const allowed = (name) => /^\w+$/.test(name) && !excluded.has(name.toLowerCase());
 
 const shards = Array.from({ length: 256 }, () => []);
+// Reuse the bundled snapshot when no new metadata file is supplied.
+const metadata = JSON.parse(fs.readFileSync(process.argv[3] || path.join(dest, 'communities.json'), 'utf8'));
+const communities = Object.create(null);
 let subs = 0;
 for (const f of fs.readdirSync(src)) {
   if (!/^[a-z0-9_]\.json$/.test(f)) continue;
@@ -39,15 +42,22 @@ for (const f of fs.readdirSync(src)) {
     const valid = related.filter(allowed);
     if (!valid.length) continue;
     shards[shardOf(name)].push(`${name}\t${valid.join(' ')}`);
+    const row = metadata[name];
+    const info = Array.isArray(row) ? { subscribers: row[0], over18: row[1] } : row;
+    if (Number.isSafeInteger(info?.subscribers) && info.subscribers >= 0 && typeof info.over18 === 'boolean') {
+      communities[name] = [info.subscribers, info.over18];
+    }
     subs++;
   }
 }
 
+if (subs && !Object.keys(communities).length) throw new Error('No matching community metadata');
 fs.rmSync(dest, { recursive: true, force: true });
 fs.mkdirSync(dest);
 shards.forEach((lines, i) => {
   fs.writeFileSync(path.join(dest, `${i.toString(16).padStart(2, '0')}.txt`), lines.join('\n') + '\n');
 });
+fs.writeFileSync(path.join(dest, 'communities.json'), JSON.stringify(communities));
 const meta = JSON.parse(fs.readFileSync(path.join(src, 'meta.json'), 'utf8'));
 fs.writeFileSync(path.join(dest, 'meta.json'), JSON.stringify({ created: meta.created, subreddits: subs }));
 

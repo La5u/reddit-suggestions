@@ -17,6 +17,7 @@
       #position label { justify-content: flex-start; gap: 7px; }
       #position label + label { margin-top: 5px; }
       input[type=radio] { margin: 0; accent-color: #ef4025; }
+      select { font: inherit; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: Canvas; color: inherit; }
       .caption { font-size: 12px; opacity: .75; margin-bottom: 5px; }
       input[role=switch] {
         appearance: none; margin: 0; padding: 3px; width: 38px; height: 20px;
@@ -48,6 +49,8 @@
         <label><input type="radio" name="position" value="bottom" /> Bottom of sidebar</label>
         <label><input type="radio" name="position" value="floating" /> Floating, bottom-right</label>
       </div>
+      <label>Sort by <select id="sort"><option value="relevance">Relevance</option><option value="members">Most members</option></select></label>
+      <label>Show 18+ &amp; unrated <input type="checkbox" role="switch" id="showAdult" /></label>
       <label>Open in Top (all time) <input type="checkbox" role="switch" id="topAll" /></label>
     </fieldset>
     <footer>

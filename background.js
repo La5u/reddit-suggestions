@@ -44,7 +44,23 @@ async function related(name) {
   return text.slice(from, end === -1 ? undefined : end).split(' ').filter((s) => /^\w+$/.test(s));
 }
 
-async function subgraph(startName, maxDepth = 2) {
+let metadata;
+async function recommendations(showAdult) {
+  metadata ??= fetch(chrome.runtime.getURL('data/communities.json'))
+    .then(r => r.json()).catch(() => { metadata = null; return {}; });
+  const info = await metadata;
+  const describe = name => {
+    const row = info[name.toLowerCase()];
+    return { name, members: row?.[0] ?? null, adult: row?.[1] ?? null };
+  };
+  const lookup = async key => (await related(key)).map(describe)
+    .filter(row => showAdult || row.adult === false);
+  return { describe, lookup };
+}
+
+async function subgraph(startName, maxDepth = 2, showAdult = false) {
+  const { describe, lookup } = await recommendations(showAdult);
+  const neighbors = async key => (await lookup(key)).map(row => row.name);
   const depthCap = Math.max(1, Math.min(3, Number(maxDepth) || 2));
   const branchByDepth = depthCap === 1 ? [12] : depthCap === 2 ? [8, 4] : [6, 4, 3];
   const MAX_NODES = 75;
@@ -61,7 +77,7 @@ async function subgraph(startName, maxDepth = 2) {
     const u = cursor;
     const cur = nodes[cursor++];
     if (cur.depth >= depthCap) continue;
-    const rel = await related(cur.key);
+    const rel = await neighbors(cur.key);
     lists.set(cur.key, rel);
     const limit = branchByDepth[cur.depth] || 0;
     let added = 0;
@@ -82,7 +98,7 @@ async function subgraph(startName, maxDepth = 2) {
   // Fetch lists for leaf nodes too so cross-edges reveal clusters.
   await Promise.all(
     nodes.map(async (n) => {
-      if (!lists.has(n.key)) lists.set(n.key, await related(n.key));
+      if (!lists.has(n.key)) lists.set(n.key, await neighbors(n.key));
     })
   );
 
@@ -112,18 +128,21 @@ async function subgraph(startName, maxDepth = 2) {
   return {
     center: nodes[0].name,
     found: (lists.get(startKey) || []).length > 0,
-    nodes: nodes.map(({ name, depth }) => ({ name, depth })),
+    nodes: nodes.map(({ name, depth }) => ({ ...describe(name), depth })),
     edges,
   };
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'related' && typeof msg.sub === 'string' && msg.sub) {
-    related(msg.sub.toLowerCase()).then(sendResponse);
+    chrome.storage.local.get('showAdult')
+      .then(s => recommendations(!!s.showAdult))
+      .then(({ lookup }) => lookup(msg.sub.toLowerCase())).then(sendResponse);
     return true;
   }
   if (msg?.type === 'subgraph' && typeof msg.sub === 'string' && msg.sub) {
-    subgraph(msg.sub, msg.depth).then(sendResponse);
+    chrome.storage.local.get('showAdult')
+      .then(s => subgraph(msg.sub, msg.depth, !!s.showAdult)).then(sendResponse);
     return true;
   }
   if (msg?.type === 'openGraph' && typeof msg.sub === 'string' && msg.sub) {

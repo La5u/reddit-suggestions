@@ -22,7 +22,22 @@ test('failed shards are retried and invalid names never reach the graph', async 
   }));
   assert.equal((await bg.related('linux')).length, 0);
   assert.deepEqual([...await bg.related('linux')], ['Unix']);
+  assert.equal((await bg.subgraph('linux', 1, true)).nodes.length, 2);
+});
+
+test('age preference covers sidebar and graph, retaining unknown counts only on opt-in', async () => {
+  const bg = background(async () => ({
+    ok: true, text: () => 'linux\tSafe Adult Unknown\n',
+    json: () => ({ safe: [0, false], adult: [123, true] }),
+  }));
+  const rows = await (await bg.recommendations(false)).lookup('linux');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].members, 0);
   assert.equal((await bg.subgraph('linux', 1)).nodes.length, 2);
+  const graph = await bg.subgraph('linux', 1, true);
+  assert.equal(graph.nodes.length, 4);
+  assert.equal(graph.nodes[2].adult, true);
+  assert.equal(graph.nodes[3].members, null);
 });
 
 test('every bundled list is reachable and contains valid targets', () => {

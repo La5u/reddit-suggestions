@@ -16,9 +16,18 @@ let enabled = false;
 let poll = null;
 let requestId = 0;
 let position = 'top'; // 'top' | 'bottom' | 'floating'
+let byMembers = false;
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 let host = null;
 
 function applySettings(s) {
+  if ('sort' in s) byMembers = s.sort === 'members';
+  if ('showAdult' in s && enabled) {
+    requestId++;
+    current = null;
+    related = [];
+    check();
+  }
   if ('collapsed' in s) collapsed = !!s.collapsed;
   if ('enabled' in s && enabled !== (s.enabled !== false)) {
     enabled = s.enabled !== false;
@@ -42,7 +51,7 @@ function applySettings(s) {
   render();
 }
 
-chrome.storage.local.get(['collapsed', 'enabled', 'position']).then((s) => {
+chrome.storage.local.get(['collapsed', 'enabled', 'position', 'sort']).then((s) => {
   applySettings({ enabled: true, ...s });
 });
 chrome.storage.onChanged.addListener((changes, area) => {
@@ -74,7 +83,7 @@ function check() {
       .then((list) => {
         if (requestId !== id) return;
         // Names become URLs below, so only accept valid subreddit names.
-        related = (list || []).filter((s) => /^[A-Za-z0-9_]+$/.test(s));
+        related = (list || []).filter((s) => /^[A-Za-z0-9_]+$/.test(s.name));
         render();
       })
       .catch(() => {});
@@ -137,7 +146,8 @@ function render() {
   }
 
   const floating = !!host.dataset.floating;
-  const list = expanded ? related : related.slice(0, SHOWN);
+  const ranked = byMembers ? [...related].sort((a, b) => (b.members ?? -1) - (a.members ?? -1)) : related;
+  const list = expanded ? ranked : ranked.slice(0, SHOWN);
   const root = host.shadowRoot;
 
   const panel = el('div', { className: `panel ${floating ? 'floating' : position}` });
@@ -162,8 +172,13 @@ function render() {
 
   if (!collapsed) {
     const ul = el('ul');
-    for (const s of list) {
-      ul.append(el('li', {}, el('a', { href: `${location.origin}/r/${s}/`, textContent: `r/${s}` })));
+    for (const { name, members, adult } of list) {
+      const row = el('li', {}, el('a', { href: `${location.origin}/r/${name}/`, textContent: `r/${name}` }));
+      if (adult !== false) row.append(el('small', { textContent: adult ? '18+' : 'Unrated' }));
+      if (members !== null) row.append(el('span', {
+        textContent: compact.format(members), title: `${members.toLocaleString()} members (snapshot)`,
+      }));
+      ul.append(row);
     }
     panel.append(ul);
     if (related.length > SHOWN) {
@@ -206,7 +221,10 @@ const STYLE = `
   button:hover { opacity: 1; text-decoration: underline; }
   button:focus-visible { opacity: 1; outline: 2px solid currentColor; outline-offset: 1px; }
   ul { list-style: none; margin: 8px 0 4px; padding: 0; }
-  li { margin: 3px 0; }
+  li { margin: 5px 0; display: flex; align-items: center; gap: 6px; }
+  li a { overflow-wrap: anywhere; }
+  span { font-size: 12px; opacity: .7; margin-left: auto; font-variant-numeric: tabular-nums; }
+  small { font-size: 10px; font-weight: 600; border: 1px solid; padding: 0 3px; border-radius: 4px; }
   a { color: inherit; text-decoration: none; }
   a:hover { text-decoration: underline; }
 `;
