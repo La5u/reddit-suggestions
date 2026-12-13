@@ -210,14 +210,6 @@ function mount() {
   render();
 }
 
-function pageBackground() {
-  for (const el of [document.body, document.documentElement]) {
-    const bg = getComputedStyle(el).backgroundColor;
-    if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') return bg;
-  }
-  return 'Canvas';
-}
-
 function render() {
   if (!enabled || !current || !related.length) {
     host?.remove();
@@ -240,7 +232,11 @@ function render() {
   const root = host.shadowRoot;
 
   const panel = el('div', { className: `panel ${floating ? 'floating' : position}` });
-  if (floating) panel.style.background = pageBackground();
+  // A direct sibling of the community card needs its own surface. Within
+  // the card, let the existing background and following divider show through.
+  const inside = !floating && position === 'info' &&
+    (host.parentNode !== findSidebar() || host.nextElementSibling?.matches('hr, [role="separator"], shreddit-divider'));
+  panel.classList.add(inside ? 'embedded' : 'card');
   // Buttons are rebuilt on every render; remember which one had focus.
   const focused = root.activeElement?.dataset.id;
   const graphBtn = el('button', { textContent: 'graph', title: 'Explore similar subreddits in a graph' });
@@ -262,12 +258,12 @@ function render() {
   if (!collapsed) {
     const ul = el('ul');
     for (const { name, members, adult } of list) {
-      const row = el('li', {}, el('a', { href: `${location.origin}/r/${name}/${openPath}`, textContent: `r/${name}` }));
+      const row = el('a', { href: `${location.origin}/r/${name}/${openPath}`, textContent: `r/${name}` });
       if (adult !== false) row.append(el('small', { textContent: adult ? '18+' : 'Unrated' }));
       if (members !== null) row.append(el('span', {
         textContent: compact.format(members), title: `${members.toLocaleString()} members (snapshot)`,
       }));
-      ul.append(row);
+      ul.append(el('li', {}, row));
     }
     panel.append(ul);
     if (related.length > SHOWN) {
@@ -293,30 +289,39 @@ function el(tag, props = {}, ...children) {
 }
 
 const STYLE = `
-  :host { all: initial; display: block; font: 14px/1.4 system-ui, sans-serif; color: inherit; }
-  .panel {
-    border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
-    border-radius: 12px; padding: 10px 14px; margin: 0 0 16px;
+  :host {
+    all: initial; display: block; font-family: inherit;
+    font-size: 14px; line-height: 20px; color: inherit; color-scheme: inherit;
+    --surface: light-dark(#f6f8f9, #0e1113);
+    --muted: var(--color-neutral-content-weak, light-dark(#576f76, #8ba2ad));
+    --line: var(--color-neutral-border-weak, color-mix(in srgb, currentColor 12%, transparent));
   }
-  .info { margin: 12px 0 16px; }
+  .panel { color: var(--color-neutral-content, inherit); }
+  .embedded { padding: 16px 12px; border-block-start: 1px solid var(--line); }
+  .card {
+    background: var(--color-neutral-background-weak, var(--surface));
+    border-radius: var(--radius-4, 16px); padding: 16px 12px; margin-block-end: 16px;
+  }
+  .info.card { margin-block-start: 16px; }
   .floating { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647;
-    width: 240px; max-height: 70vh; overflow: auto; margin: 0;
-    box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
-  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    width: 260px; max-width: calc(100vw - 56px); max-height: 70vh; overflow: auto; margin: 0;
+    box-shadow: var(--elevation-md, 0 4px 16px rgb(0 0 0 / 0.18)); }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
   .actions { display: flex; align-items: center; gap: 4px; }
-  h2 { font-size: 12px; font-weight: 600; text-transform: uppercase;
-    letter-spacing: 0.04em; opacity: 0.7; margin: 0; }
-  button { all: unset; cursor: pointer; opacity: 0.7; font-size: 12px; padding: 2px 4px; border-radius: 3px; }
-  button:hover { opacity: 1; text-decoration: underline; }
-  [data-id="graph"] { opacity: .92; }
-  button:focus-visible { opacity: 1; outline: 2px solid Highlight; outline-offset: 1px; }
-  ul { list-style: none; margin: 8px 0 4px; padding: 0; }
-  li { margin: 5px 0; display: flex; align-items: center; gap: 6px; }
-  li a { overflow-wrap: anywhere; }
-  span { font-size: 12px; opacity: .7; margin-left: auto; font-variant-numeric: tabular-nums; }
+  h2 { font-size: 12px; line-height: 16px; font-weight: 700; text-transform: uppercase;
+    color: var(--muted); margin: 0; }
+  button { all: unset; cursor: pointer; color: var(--muted); font-size: 12px; line-height: 16px;
+    padding: 3px 5px; border-radius: 999px; }
+  button:hover, a:hover { background: var(--color-neutral-background-hover, color-mix(in srgb, currentColor 7%, transparent)); }
+  [data-id="graph"] { color: var(--color-neutral-content-strong, inherit); font-weight: 600; }
+  button:focus-visible, a:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
+  ul { list-style: none; margin: 8px 0 0; padding: 0; }
+  li { margin: 0; }
+  a { display: flex; align-items: center; gap: 6px; padding: 4px 8px; margin-inline: -8px;
+    border-radius: 8px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+  span { font-size: 12px; color: var(--muted); margin-left: auto; font-variant-numeric: tabular-nums; }
+  [data-id="more"] { margin-top: 6px; margin-left: -5px; font-weight: 600; }
   small { font-size: 10px; font-weight: 600; border: 1px solid; padding: 0 3px; border-radius: 4px; }
-  a { color: inherit; text-decoration: none; }
-  a:hover { text-decoration: underline; }
 `;
 
 window.addEventListener('popstate', check);

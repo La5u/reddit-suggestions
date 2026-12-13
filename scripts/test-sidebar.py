@@ -30,6 +30,11 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
             page.locator('#right-sidebar-container').evaluate(
                 '(rail, html) => rail.setHTMLUnsafe(html)', f'<section>{layout}</section>')
             page.locator('.panel.info').wait_for()
+            assert page.locator('.panel.embedded').evaluate('''panel => {
+                const style = getComputedStyle(panel);
+                return style.borderInlineStartWidth === '0px' && style.borderBottomWidth === '0px' &&
+                       style.borderRadius === '0px' && style.backgroundColor === 'rgba(0, 0, 0, 0)';
+            }''')
             stats_box = page.locator('#stats').bounding_box()
             panel = page.locator('.panel.info').bounding_box()
             divider = page.locator('#divider').bounding_box()
