@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Converts pipeline output into the extension's data files.
-//   node scripts/import-data.js pipeline/out [community-metadata.json]
+//   node scripts/import-data.js pipeline/out [community-metadata.json] --through 2026-10
 //
 // Writes data/00.txt .. data/ff.txt: 256 shards picked by a hash of the
 // lowercase subreddit name, so each lookup loads one ~100 KB file. Each line
@@ -9,10 +9,17 @@
 const fs = require('fs');
 const path = require('path');
 
-const src = process.argv[2];
+const { positionals: [src, communityFile], values } = require('node:util').parseArgs({
+  allowPositionals: true, options: { through: { type: 'string' } },
+});
 if (!src || !fs.existsSync(path.join(src, 'meta.json'))) {
-  console.error('usage: import-data.js SUBREDDIT_RELATED_OUT_DIR');
+  console.error('usage: import-data.js SUBREDDIT_RELATED_OUT_DIR [community-metadata.json] [--through YYYY-MM]');
   process.exit(1);
+}
+const meta = JSON.parse(fs.readFileSync(path.join(src, 'meta.json'), 'utf8'));
+const through = values.through ?? meta.through;
+if (through !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(through)) {
+  throw new Error('Expected the last comment month as YYYY-MM');
 }
 const dest = path.join(__dirname, '..', 'data');
 
@@ -31,7 +38,7 @@ const allowed = (name) => /^\w+$/.test(name) && !excluded.has(name.toLowerCase()
 
 const shards = Array.from({ length: 256 }, () => []);
 // Reuse the bundled snapshot when no new metadata file is supplied.
-const metadata = JSON.parse(fs.readFileSync(process.argv[3] || path.join(dest, 'communities.json'), 'utf8'));
+const metadata = JSON.parse(fs.readFileSync(communityFile || path.join(dest, 'communities.json'), 'utf8'));
 const communities = Object.create(null);
 let subs = 0;
 for (const f of fs.readdirSync(src)) {
@@ -58,8 +65,7 @@ shards.forEach((lines, i) => {
   fs.writeFileSync(path.join(dest, `${i.toString(16).padStart(2, '0')}.txt`), lines.join('\n') + '\n');
 });
 fs.writeFileSync(path.join(dest, 'communities.json'), JSON.stringify(communities));
-const meta = JSON.parse(fs.readFileSync(path.join(src, 'meta.json'), 'utf8'));
-fs.writeFileSync(path.join(dest, 'meta.json'), JSON.stringify({ created: meta.created, subreddits: subs }));
+fs.writeFileSync(path.join(dest, 'meta.json'), JSON.stringify({ created: meta.created, subreddits: subs, through }));
 
 const bytes = fs.readdirSync(dest).reduce((n, f) => n + fs.statSync(path.join(dest, f)).size, 0);
 console.log(`imported ${subs} subreddits into 256 shards, ${(bytes / 1e6).toFixed(1)} MB`);

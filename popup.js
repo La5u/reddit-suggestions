@@ -41,7 +41,15 @@ openSort.onchange = period.onchange = () => {
 
 fetch('data/meta.json')
   .then((response) => response.json())
-  .then(({ subreddits }) => {
-    document.getElementById('meta').textContent = `${subreddits.toLocaleString()} subs`;
+  .then(({ subreddits, through }) => {
+    const meta = document.getElementById('meta');
+    meta.textContent = `${subreddits.toLocaleString()} subs`;
+    if (through) {
+      const month = new Date(through + '-01T00:00:00Z').toLocaleDateString('en-US', {
+        month: 'short', year: 'numeric', timeZone: 'UTC',
+      });
+      meta.textContent += ' · ' + month;
+      meta.title = 'Comment data through ' + month;
+    }
   })
   .catch(() => {}); // The settings still work without the count.
