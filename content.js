@@ -173,15 +173,8 @@ function render() {
   if (floating) panel.style.background = pageBackground();
   // Buttons are rebuilt on every render; remember which one had focus.
   const focused = root.activeElement?.dataset.id;
-  const graphBtn = el('button', { textContent: 'Graph', title: 'Explore similar subreddits in a graph' });
+  const graphBtn = el('button', { textContent: 'graph', title: 'Explore similar subreddits in a graph' });
   graphBtn.dataset.id = 'graph';
-  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  icon.setAttribute('viewBox', '0 0 16 16');
-  icon.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(icon.namespaceURI, 'path');
-  path.setAttribute('d', 'M4 8L12 3M4 8L12 13M4 6a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 1a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 11a2 2 0 1 0 0 4a2 2 0 1 0 0-4');
-  icon.append(path);
-  graphBtn.prepend(icon);
   graphBtn.onclick = () => {
     if (currentName) chrome.runtime.sendMessage({ type: 'openGraph', sub: currentName }).catch(() => {});
   };
@@ -245,10 +238,7 @@ const STYLE = `
     letter-spacing: 0.04em; opacity: 0.7; margin: 0; }
   button { all: unset; cursor: pointer; opacity: 0.7; font-size: 12px; padding: 2px 4px; border-radius: 3px; }
   button:hover { opacity: 1; text-decoration: underline; }
-  [data-id="graph"] { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px;
-    background: #c93817; color: white; font-weight: 600; opacity: 1; border-radius: 20px; }
-  [data-id="graph"]:hover { background: #a42b0d; text-decoration: none; }
-  [data-id="graph"] svg { width: 14px; height: 14px; fill: currentColor; stroke: currentColor; stroke-width: 1.4; }
+  [data-id="graph"] { opacity: .92; }
   button:focus-visible { opacity: 1; outline: 2px solid Highlight; outline-offset: 1px; }
   ul { list-style: none; margin: 8px 0 4px; padding: 0; }
   li { margin: 5px 0; display: flex; align-items: center; gap: 6px; }
