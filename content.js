@@ -1,5 +1,5 @@
-// Shows a "Related communities" panel on subreddit pages. Goes at the top or
-// bottom of the sidebar (new and old Reddit), or floats in the bottom-right
+// Shows a "Related communities" panel on subreddit pages. Goes at the top or after
+// the first sidebar box (new and old Reddit), or floats in the bottom-right
 // corner if chosen or if no sidebar is found. Reddit is a single-page app, so the URL is polled
 // (cheap, and skipped while the tab is hidden).
 
@@ -16,13 +16,14 @@ let enabled = false;
 let poll = null;
 let requestId = 0;
 let position = 'top'; // 'top' | 'bottom' | 'floating'
+let openPath = '';
 let byMembers = false;
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 let host = null;
 
 function applySettings(s) {
   if ('sort' in s) byMembers = s.sort === 'members';
-  if ('showAdult' in s && enabled) {
+  if (('showAdult' in s || 'showUnrated' in s) && enabled) {
     requestId++;
     current = null;
     related = [];
@@ -41,6 +42,7 @@ function applySettings(s) {
       related = [];
     }
   }
+  if ('openPath' in s) openPath = s.openPath || '';
   if ('position' in s) {
     const p = ['top', 'bottom', 'floating'].includes(s.position) ? s.position : 'top';
     if (p !== position) {
@@ -51,8 +53,8 @@ function applySettings(s) {
   render();
 }
 
-chrome.storage.local.get(['collapsed', 'enabled', 'position', 'sort']).then((s) => {
-  applySettings({ enabled: true, ...s });
+chrome.storage.local.get(['collapsed', 'enabled', 'position', 'topAll', 'openPath', 'sort']).then((s) => {
+  applySettings({ enabled: true, openPath: s.topAll ? 'top/?t=all' : '', ...s });
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
@@ -91,12 +93,26 @@ function check() {
   }
   // Reddit re-renders and lazily fills the sidebar; put the panel back if needed.
   if (!enabled || !related.length || !host) return;
-  if (
-    !host.isConnected ||
-    (host.dataset.floating && position !== 'floating' && findSidebar()) ||
-    (position === 'bottom' && !host.dataset.floating && host.nextElementSibling)
-  ) {
+  const sidebar = position === 'floating' ? null : findSidebar();
+  if (!sidebar) {
+    if (!host.isConnected || !host.dataset.floating) mount();
+  } else if (position === 'bottom') {
+    const { parent, anchor } = firstBox(sidebar);
+    if (host.parentElement !== parent || host.previousElementSibling !== anchor) mount();
+  } else if (host.parentElement !== sidebar || host.previousElementSibling) {
     mount();
+  }
+}
+
+// A wrapper may contain the entire rail, or just its footer.
+function firstBox(parent) {
+  const footer = 'footer, [role="contentinfo"], reddit-footer, shreddit-footer, #reddit-footer, .footer-parent';
+  while (true) {
+    const first = [...parent.children].find(child => child !== host &&
+      !child.matches('script, style, template, link, [hidden]'));
+    if (!first || first.matches(footer)) return { parent, anchor: null };
+    if (!first.querySelector(footer)) return { parent, anchor: first };
+    parent = first;
   }
 }
 
@@ -112,8 +128,11 @@ function mount() {
   const sidebar = position === 'floating' ? null : findSidebar();
   if (sidebar) {
     delete host.dataset.floating;
-    if (position === 'bottom') sidebar.append(host);
-    else sidebar.prepend(host);
+    if (position === 'bottom') {
+      const { parent, anchor } = firstBox(sidebar);
+      if (anchor) anchor.after(host);
+      else parent.prepend(host);
+    } else sidebar.prepend(host);
   } else {
     host.dataset.floating = '1';
     document.body.append(host);
@@ -154,8 +173,15 @@ function render() {
   if (floating) panel.style.background = pageBackground();
   // Buttons are rebuilt on every render; remember which one had focus.
   const focused = root.activeElement?.dataset.id;
-  const graphBtn = el('button', { textContent: 'graph', title: 'Open neighbor graph' });
+  const graphBtn = el('button', { textContent: 'Graph', title: 'Explore similar subreddits in a graph' });
   graphBtn.dataset.id = 'graph';
+  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  icon.setAttribute('viewBox', '0 0 16 16');
+  icon.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(icon.namespaceURI, 'path');
+  path.setAttribute('d', 'M4 8L12 3M4 8L12 13M4 6a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 1a2 2 0 1 0 0 4a2 2 0 1 0 0-4M12 11a2 2 0 1 0 0 4a2 2 0 1 0 0-4');
+  icon.append(path);
+  graphBtn.prepend(icon);
   graphBtn.onclick = () => {
     if (currentName) chrome.runtime.sendMessage({ type: 'openGraph', sub: currentName }).catch(() => {});
   };
@@ -173,7 +199,7 @@ function render() {
   if (!collapsed) {
     const ul = el('ul');
     for (const { name, members, adult } of list) {
-      const row = el('li', {}, el('a', { href: `${location.origin}/r/${name}/`, textContent: `r/${name}` }));
+      const row = el('li', {}, el('a', { href: `${location.origin}/r/${name}/${openPath}`, textContent: `r/${name}` }));
       if (adult !== false) row.append(el('small', { textContent: adult ? '18+' : 'Unrated' }));
       if (members !== null) row.append(el('span', {
         textContent: compact.format(members), title: `${members.toLocaleString()} members (snapshot)`,
@@ -209,7 +235,7 @@ const STYLE = `
     border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
     border-radius: 12px; padding: 10px 14px; margin: 0 0 16px;
   }
-  .bottom { margin: 16px 0 0; }
+  .bottom { margin: 12px 0 16px; }
   .floating { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647;
     width: 240px; max-height: 70vh; overflow: auto; margin: 0;
     box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
@@ -219,7 +245,11 @@ const STYLE = `
     letter-spacing: 0.04em; opacity: 0.7; margin: 0; }
   button { all: unset; cursor: pointer; opacity: 0.7; font-size: 12px; padding: 2px 4px; border-radius: 3px; }
   button:hover { opacity: 1; text-decoration: underline; }
-  button:focus-visible { opacity: 1; outline: 2px solid currentColor; outline-offset: 1px; }
+  [data-id="graph"] { display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px;
+    background: #c93817; color: white; font-weight: 600; opacity: 1; border-radius: 20px; }
+  [data-id="graph"]:hover { background: #a42b0d; text-decoration: none; }
+  [data-id="graph"] svg { width: 14px; height: 14px; fill: currentColor; stroke: currentColor; stroke-width: 1.4; }
+  button:focus-visible { opacity: 1; outline: 2px solid Highlight; outline-offset: 1px; }
   ul { list-style: none; margin: 8px 0 4px; padding: 0; }
   li { margin: 5px 0; display: flex; align-items: center; gap: 6px; }
   li a { overflow-wrap: anywhere; }

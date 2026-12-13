@@ -5,7 +5,7 @@
     <title>Similar Subreddits</title>
     <style>
       :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 14%, transparent); }
-      body { width: 224px; padding: 12px; margin: 0; font: 14px/1.4 system-ui, sans-serif; }
+      body { width: 252px; padding: 12px; margin: 0; font: 14px/1.4 system-ui, sans-serif; }
       label, footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
       label, input { cursor: pointer; }
       body > label { font-weight: 600; }
@@ -18,6 +18,9 @@
       #position label + label { margin-top: 5px; }
       input[type=radio] { margin: 0; accent-color: #ef4025; }
       select { font: inherit; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: Canvas; color: inherit; }
+      .open { margin-top: 10px; display: flex; gap: 6px; align-items: center; }
+      .open label { margin-right: auto; }
+      select:disabled { opacity: .6; }
       .caption { font-size: 12px; opacity: .75; margin-bottom: 5px; }
       input[role=switch] {
         appearance: none; margin: 0; padding: 3px; width: 38px; height: 20px;
@@ -46,12 +49,30 @@
       <div id="position" role="radiogroup" aria-labelledby="position-label">
         <div class="caption" id="position-label">Position</div>
         <label><input type="radio" name="position" value="top" /> Top of sidebar</label>
-        <label><input type="radio" name="position" value="bottom" /> Bottom of sidebar</label>
+        <label><input type="radio" name="position" value="bottom" /> After first sidebar box</label>
         <label><input type="radio" name="position" value="floating" /> Floating, bottom-right</label>
       </div>
       <label>Sort by <select id="sort"><option value="relevance">Relevance</option><option value="members">Most members</option></select></label>
-      <label>Show 18+ &amp; unrated <input type="checkbox" role="switch" id="showAdult" /></label>
-      <label>Open in Top (all time) <input type="checkbox" role="switch" id="topAll" /></label>
+      <label>Show 18+ <input type="checkbox" role="switch" id="showAdult" /></label>
+      <label title="No age rating available. May include adult communities.">Show unrated <input type="checkbox" role="switch" id="showUnrated" /></label>
+      <div class="open">
+        <label for="openSort">Open in</label>
+        <select id="openSort">
+          <option value="">Default</option>
+          <option value="top">Top</option>
+          <option value="hot">Hot</option>
+          <option value="new">New</option>
+          <option value="rising">Rising</option>
+        </select>
+        <select id="period" aria-label="Time range for Top">
+          <option value="all">All time</option>
+          <option value="year">Past year</option>
+          <option value="month">Past month</option>
+          <option value="week">Past week</option>
+          <option value="day">Past day</option>
+          <option value="hour">Past hour</option>
+        </select>
+      </div>
     </fieldset>
     <footer>
       <a href="https://github.com/La5u/reddit-suggestions" target="_blank" rel="noopener noreferrer">GitHub</a>

@@ -45,7 +45,7 @@ async function related(name) {
 }
 
 let metadata;
-async function recommendations(showAdult) {
+async function recommendations({ showAdult, showUnrated }) {
   metadata ??= fetch(chrome.runtime.getURL('data/communities.json'))
     .then(r => r.json()).catch(() => { metadata = null; return {}; });
   const info = await metadata;
@@ -54,12 +54,12 @@ async function recommendations(showAdult) {
     return { name, members: row?.[0] ?? null, adult: row?.[1] ?? null };
   };
   const lookup = async key => (await related(key)).map(describe)
-    .filter(row => showAdult || row.adult === false);
+    .filter(row => row.adult === null ? showUnrated : !row.adult || showAdult);
   return { describe, lookup };
 }
 
-async function subgraph(startName, maxDepth = 2, showAdult = false) {
-  const { describe, lookup } = await recommendations(showAdult);
+async function subgraph(startName, maxDepth = 2, filters = {}) {
+  const { describe, lookup } = await recommendations(filters);
   const neighbors = async key => (await lookup(key)).map(row => row.name);
   const depthCap = Math.max(1, Math.min(3, Number(maxDepth) || 2));
   const branchByDepth = depthCap === 1 ? [12] : depthCap === 2 ? [8, 4] : [6, 4, 3];
@@ -135,14 +135,14 @@ async function subgraph(startName, maxDepth = 2, showAdult = false) {
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'related' && typeof msg.sub === 'string' && msg.sub) {
-    chrome.storage.local.get('showAdult')
-      .then(s => recommendations(!!s.showAdult))
+    chrome.storage.local.get(['showAdult', 'showUnrated'])
+      .then(recommendations)
       .then(({ lookup }) => lookup(msg.sub.toLowerCase())).then(sendResponse);
     return true;
   }
   if (msg?.type === 'subgraph' && typeof msg.sub === 'string' && msg.sub) {
-    chrome.storage.local.get('showAdult')
-      .then(s => subgraph(msg.sub, msg.depth, !!s.showAdult)).then(sendResponse);
+    chrome.storage.local.get(['showAdult', 'showUnrated'])
+      .then(s => subgraph(msg.sub, msg.depth, s)).then(sendResponse);
     return true;
   }
   if (msg?.type === 'openGraph' && typeof msg.sub === 'string' && msg.sub) {

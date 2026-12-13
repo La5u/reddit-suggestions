@@ -12,7 +12,7 @@ let loadId = 0;
 const selection = document.getElementById('selection');
 let currentSub = '';
 let currentDepth = 2;
-let topAll = false;
+let openPath = '';
 
 let nodes = [];
 let edges = [];
@@ -52,7 +52,7 @@ function palette() {
 }
 
 function redditUrl(name) {
-  return `https://www.reddit.com/r/${encodeURIComponent(name)}/${topAll ? 'top/?t=all' : ''}`;
+  return `https://www.reddit.com/r/${encodeURIComponent(name)}/${openPath}`;
 }
 
 function updateOpenLink() {
@@ -65,14 +65,14 @@ function updateOpenLink() {
   openLink.textContent = `Open r/${currentSub} ↗`;
 }
 
-chrome.storage.local.get(['topAll']).then((s) => {
-  topAll = !!s.topAll;
+chrome.storage.local.get(['topAll', 'openPath']).then((s) => {
+  openPath = s.openPath ?? (s.topAll ? 'top/?t=all' : '');
   updateOpenLink();
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes.showAdult && currentSub) loadSub(currentSub, currentDepth, false);
-  if (area === 'local' && 'topAll' in changes) {
-    topAll = !!changes.topAll.newValue;
+  if (area === 'local' && (changes.showAdult || changes.showUnrated) && currentSub) loadSub(currentSub, currentDepth, false);
+  if (area === 'local' && 'openPath' in changes) {
+    openPath = changes.openPath.newValue || '';
     updateOpenLink();
   }
 });
