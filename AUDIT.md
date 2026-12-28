@@ -4,6 +4,8 @@ Reviewed the working tree at `3fcd5ac`, including local edits. The sidebar and g
 
 The alternative `web-ext build` command included this report and a test file named `HANDOFF.md`. [The packaging config](web-ext-config.mjs#L2) now excludes root Markdown files. A second build confirmed that both disappeared. The store build already uses an explicit file list.
 
+The [popup redesign](popup.html#L47) fixed the invisible switches in high contrast. [The popup test](scripts/test-popup.py) checks native controls in forced colors, keyboard input, saved preferences, three positions and ten link destinations.
+
 ## Fix before the next build or data refresh
 
 1. **Protect release files.** [The build](scripts/build.sh#L24) deletes all of `dist/`, including old releases, notes and the demo. A test file disappeared in an isolated build. Assemble each archive in a temporary directory, verify it, then replace only that archive.
@@ -14,7 +16,6 @@ The alternative `web-ext build` command included this report and a test file nam
 
 | What users see | Evidence and suggested change |
 | --- | --- |
-| Both switches vanish in Windows-style high contrast | Chromium forced-colors mode hides the thumb but leaves `appearance: none`. In [popup.html](popup.html#L36), match the specificity of `input[role=switch]` when restoring native appearance. Check both states with keyboard focus. |
 | A temporary read error leaves the sidebar blank | Failing the first shard or metadata read produced one request and no results after 30 further checks. [The worker](background.js#L16) turns failure into empty data, which [the sidebar](content.js#L74) accepts as success. Return a distinct failure so the existing bounded retries run. Keep unknown ratings hidden by default. |
 | The graph button leads to a blocked result | With defaults, 7,753 adult or unrated centers have visible recommendations but [cannot be graph centers](background.js#L68). Return center eligibility with sidebar results. Keep allowed suggestions and omit the unavailable action. |
 | The graph says “No data found” when filtering removed everything | 711 non-adult centers have only filtered neighbors. Distinguish an empty filtered list from a missing key in [the response](background.js#L131) and [the message](graph.js#L380). Never show excluded names in the explanation. |

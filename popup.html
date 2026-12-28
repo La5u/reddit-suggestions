@@ -4,80 +4,101 @@
     <meta charset="utf-8" />
     <title>Similar Subreddits</title>
     <style>
-      :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 14%, transparent); }
-      body { width: 252px; padding: 12px; margin: 0; font: 14px/1.4 system-ui, sans-serif; }
-      label, footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-      label, input { cursor: pointer; }
-      body > label { font-weight: 600; }
-      fieldset { margin: 10px 0 0; padding: 10px 0; border: 0; border-block: 1px solid var(--line); }
-      fieldset:disabled label { opacity: .5; }
-      fieldset:disabled * { cursor: default; }
-      label + label { margin-top: 9px; }
-      #position { margin-bottom: 12px; }
-      #position label { justify-content: flex-start; gap: 7px; }
-      #position label + label { margin-top: 5px; }
-      input[type=radio] { margin: 0; accent-color: #ef4025; }
-      select { font: inherit; padding: 2px 4px; border: 1px solid var(--line); border-radius: 6px; background: Canvas; color: inherit; }
-      .open { margin-top: 10px; display: flex; gap: 6px; align-items: center; }
-      .open label { margin-right: auto; }
-      select:disabled { opacity: .6; }
-      .caption { font-size: 12px; opacity: .75; margin-bottom: 5px; }
-      input[role=switch] {
-        appearance: none; margin: 0; padding: 3px; width: 38px; height: 20px;
-        border-radius: 12px; background: #85888d;
+      :root {
+        color-scheme: light dark;
+        --line: color-mix(in srgb, CanvasText 14%, Canvas);
+        --muted: color-mix(in srgb, CanvasText 66%, Canvas);
+        --accent: light-dark(#d9391f, #f64b31);
       }
-      input[role=switch]::before {
+      body { width: max(228px, 17.5em); padding: 10px 14px 8px; margin: 0; font: 13px/1.4 system-ui, sans-serif; }
+      label, footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 26px; }
+      label, input, select, button { cursor: pointer; }
+      body > label { font-size: 14px; font-weight: 600; }
+      fieldset { margin: 8px 0 6px; padding: 10px 0; border: 0; border-block: 1px solid var(--line); }
+      fieldset:disabled { opacity: .5; }
+      fieldset:disabled * { cursor: default; }
+      label + label { margin-top: 7px; }
+      select { width: max(128px, 9.8em); min-height: 27px; font: inherit; color: inherit; }
+      @media (forced-colors: none) {
+        select {
+          appearance: none; padding: 0 24px 0 10px; border: 0; border-radius: 6px;
+          background: color-mix(in srgb, CanvasText 6%, Canvas);
+        }
+        select:enabled:hover { background: color-mix(in srgb, CanvasText 10%, Canvas); }
+        label:has(select) { position: relative; }
+        label:has(select)::after {
+          content: ""; position: absolute; right: 11px; pointer-events: none;
+          width: 5px; height: 5px; color: var(--muted);
+          border: solid currentColor; border-width: 0 1.5px 1.5px 0;
+          transform: translateY(-1px) rotate(45deg);
+        }
+      }
+      input {
+        appearance: none; margin: 0; padding: 2px; width: 34px; height: 18px;
+        border-radius: 9px; background: #81858c;
+      }
+      input::before {
         content: ""; display: block; width: 14px; height: 14px;
         border-radius: 50%; background: white;
       }
-      input[role=switch]:checked { background: #2175cf; }
-      #enabled:checked { background: #ef4025; }
-      input[role=switch]:checked::before { transform: translateX(18px); }
+      input:checked { background: var(--accent); }
+      input:checked::before { transform: translateX(16px); }
+      :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
       @media (forced-colors: active) {
-        input { appearance: auto; }
-        input[role=switch]::before { display: none; }
+        input { appearance: auto; width: 18px; padding: 0; }
+        input::before { display: none; }
+        :focus-visible { outline-color: Highlight; }
+        fieldset:disabled { opacity: 1; color: GrayText; }
       }
-      footer { padding-top: 8px; font-size: 11px; white-space: nowrap; color: color-mix(in srgb, CanvasText 70%, Canvas); }
+      footer, #meta { font-size: 12px; color: var(--muted); }
+      button { padding: 0; border: none; background: none; color: inherit; font: inherit; }
+      footer button:first-child { color: CanvasText; font-weight: 500; }
+      footer :is(a, button) { line-height: 24px; }
       a { color: inherit; text-decoration: none; }
-      a:hover { text-decoration: underline; }
-      #version { margin-left: auto; }
+      :is(a, button:enabled):hover { text-decoration: underline; }
+      #version:disabled { cursor: auto; }
+      #meta { margin: 4px 0; line-height: 1.5; text-align: right; }
     </style>
   </head>
   <body>
     <label>Similar Subreddits <input type="checkbox" role="switch" id="enabled" disabled /></label>
     <fieldset id="settings" disabled>
-      <div id="position" role="radiogroup" aria-labelledby="position-label">
-        <div class="caption" id="position-label">Position</div>
-        <label><input type="radio" name="position" value="top" /> Top of sidebar</label>
-        <label><input type="radio" name="position" value="info" /> Below community info</label>
-        <label><input type="radio" name="position" value="floating" /> Floating, bottom-right</label>
-      </div>
-      <label>Sort by <select id="sort"><option value="relevance">Relevance</option><option value="members">Most members</option></select></label>
-      <label>Show 18+ &amp; unrated <input type="checkbox" role="switch" id="showAdult" /></label>
-      <div class="open">
-        <label for="openSort">Open in</label>
+      <label>Position
+        <select id="position">
+          <option value="top">Top of sidebar</option>
+          <option value="info" selected>Below stats</option>
+          <option value="floating" title="Bottom-right corner">Floating</option>
+        </select>
+      </label>
+      <label>Sort subs by
+        <select id="sort">
+          <option value="relevance">Relevance</option>
+          <option value="members">Members</option>
+        </select>
+      </label>
+      <label>Open links to
         <select id="openSort">
-          <option value="">Default</option>
-          <option value="top">Top</option>
-          <option value="hot">Hot</option>
-          <option value="new">New</option>
-          <option value="rising">Rising</option>
+          <option value="">Reddit default</option>
+          <option value="hot/">Hot posts</option>
+          <option value="new/">New posts</option>
+          <option value="rising/">Rising posts</option>
+          <optgroup label="Top posts">
+            <option value="top/?t=all">Top · All time</option>
+            <option value="top/?t=year">Top · Year</option>
+            <option value="top/?t=month">Top · Month</option>
+            <option value="top/?t=week">Top · Week</option>
+            <option value="top/?t=day">Top · Day</option>
+            <option value="top/?t=hour">Top · Hour</option>
+          </optgroup>
         </select>
-        <select id="period" aria-label="Time range for Top">
-          <option value="all">All time</option>
-          <option value="year">Past year</option>
-          <option value="month">Past month</option>
-          <option value="week">Past week</option>
-          <option value="day">Past day</option>
-          <option value="hour">Past hour</option>
-        </select>
-      </div>
+      </label>
+      <label>Show 18+ &amp; unrated <input type="checkbox" role="switch" id="showAdult" /></label>
     </fieldset>
     <footer>
       <a href="https://github.com/La5u/reddit-suggestions" target="_blank" rel="noopener noreferrer">GitHub</a>
-      <span id="meta"></span>
-      <span id="version"></span>
+      <button id="version" type="button" aria-controls="meta" aria-describedby="meta" aria-expanded="false" disabled></button>
     </footer>
+    <div id="meta" hidden></div>
     <script src="popup.js"></script>
   </body>
 </html>
