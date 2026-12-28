@@ -62,6 +62,7 @@ function palette() {
   return {
     bg: dark ? '#0e1113' : '#ffffff',
     text: dark ? '#e6e8ea' : '#1a1a1b',
+    secondaryText: dark ? '#8ba2ad' : '#576f76',
     mutedText: dark ? 'rgba(230,232,234,0.35)' : 'rgba(26,26,27,0.32)',
     edge: dark ? 'rgba(255,255,255,0.13)' : 'rgba(0,0,0,0.12)',
     edgeDim: dark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.035)',
@@ -212,6 +213,11 @@ function stepPhysics() {
   if (alpha < 0.008) alpha = 0;
 }
 
+function paintText(text, x, y) {
+  ctx.strokeText(text, x, y);
+  ctx.fillText(text, x, y);
+}
+
 function draw() {
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -271,11 +277,20 @@ function draw() {
     const r = RADII[n.depth] || 5;
     const isActive = !hasHover || i === hovered || hiSet.has(i);
     const fontSize = (n.depth === 0 ? 15 : n.depth === 1 ? 13 : 12) / Math.pow(zoom, 0.35);
+    // Reserve room for the smaller age mark. Status and spoken labels keep the full text.
+    const markFont = `500 ${fontSize * 0.8}px system-ui, sans-serif`;
+    const markGap = fontSize * 0.22;
+    let markWidth = 0;
+    if (n.adult) {
+      ctx.font = markFont;
+      markWidth = markGap + ctx.measureText('18+').width;
+    }
     ctx.font = `${n.depth === 0 || i === hovered ? '600 ' : ''}${fontSize}px system-ui, sans-serif`;
     ctx.globalAlpha = 1;
     ctx.fillStyle = isActive ? p.text : p.mutedText;
-    const label = nodeLabel(n);
-    const half = ctx.measureText(label).width / 2 + 3 / zoom;
+    const label = n.adult ? 'r/' + n.name : nodeLabel(n);
+    const width = ctx.measureText(label).width;
+    const half = (width + markWidth) / 2 + 3 / zoom;
     const x = Math.max(half - panX / zoom, Math.min(n.x, (w - panX) / zoom - half));
     if (Math.abs(x - n.x) > half) continue;
     const left = x - half;
@@ -289,8 +304,12 @@ function draw() {
       ctx.lineWidth = 4 / zoom;
       ctx.strokeStyle = p.bg;
       ctx.lineJoin = 'round';
-      ctx.strokeText(label, x, top);
-      ctx.fillText(label, x, top);
+      paintText(label, x - markWidth / 2, top);
+      if (n.adult) {
+        ctx.font = markFont;
+        ctx.fillStyle = isActive ? p.secondaryText : p.mutedText;
+        paintText('18+', x + (width + markGap) / 2, top);
+      }
       break;
     }
   }

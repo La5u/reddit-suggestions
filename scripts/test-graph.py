@@ -30,9 +30,25 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         assert page.evaluate("""() => {
             const original = ctx.fillText;
             let labels = 0;
-            ctx.fillText = () => labels++;
+            ctx.fillText = text => { if (text.startsWith('r/')) labels++; };
             try { draw(); } finally { ctx.fillText = original; draw(); }
             return labels >= nodes.length * .9;
+        }""")
+        # Exercise a rated center without depending on which communities are in the snapshot.
+        assert page.evaluate("""() => {
+            const original = ctx.fillText, rating = nodes[0].adult;
+            const drawn = [];
+            ctx.fillText = (text, x) => {
+                const half = ctx.measureText(text).width / 2;
+                drawn.push({ text, left: x - half, right: x + half, color: ctx.fillStyle });
+            };
+            try {
+                nodes[0].adult = true;
+                draw();
+                const [name, mark] = drawn;
+                return name.text === 'r/' + nodes[0].name && mark.text === '18+' &&
+                    name.right < mark.left && name.color !== mark.color && nodeLabel(nodes[0]).includes('18+');
+            } finally { nodes[0].adult = rating; ctx.fillText = original; draw(); }
         }""")
         x, y = page.evaluate('[nodes[1].x * spreadX + panX, nodes[1].y * spreadY + panY]')
         page.mouse.move(x, y)

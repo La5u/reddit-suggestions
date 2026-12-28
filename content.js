@@ -283,7 +283,8 @@ function render() {
     const ul = el('ul');
     for (const { name, members, adult } of list) {
       const row = el('a', { href: `${location.origin}/r/${name}/${openPath}`, textContent: `r/${name}` });
-      if (adult !== false) row.append(el('small', { textContent: adult ? '18+' : 'Unrated' }));
+      if (adult) row.append(el('sup', { textContent: '18+', title: 'Adult community (18+)' }));
+      else if (adult !== false) row.append(el('small', { textContent: 'Unrated' }));
       if (members !== null) row.append(el('span', {
         textContent: compact.format(members), title: `${members.toLocaleString()} members (snapshot)`,
       }));
@@ -344,7 +345,9 @@ const STYLE = `
   li { margin: 0; }
   a { display: flex; align-items: center; gap: 6px; padding: 4px 8px; margin-inline: -8px;
     border-radius: 8px; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
-  span { font-size: 12px; color: var(--muted); margin-left: auto; font-variant-numeric: tabular-nums; }
+  span { font-size: 12px; color: var(--muted); margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  sup { align-self: flex-start; margin-block-start: 2px; margin-inline-start: -3px; white-space: nowrap;
+    color: var(--muted); font-size: 10px; font-weight: 500; line-height: 1; }
   [data-id="more"] { margin-top: 6px; margin-left: -5px; font-weight: 600; }
   small { font-size: 10px; font-weight: 600; border: 1px solid; padding: 0 3px; border-radius: 4px; }
 `;
