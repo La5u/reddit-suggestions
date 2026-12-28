@@ -25,9 +25,9 @@ function load(shard) {
         return r.text();
       })
       .then((t) => '\n' + t) // so every line, including the first, starts with \n
-      .catch(() => {
+      .catch((error) => {
         if (cache.get(shard) === text) cache.delete(shard);
-        return '';
+        throw error; // A failed read must reach the sidebar's retry loop.
       });
   }
   cache.set(shard, text);
@@ -47,28 +47,46 @@ async function related(name) {
 let metadata;
 async function recommendations({ showAdult }) {
   metadata ??= fetch(chrome.runtime.getURL('data/communities.json'))
-    .then(r => r.json()).catch(() => { metadata = null; return {}; });
+    .then((r) => {
+      if (!r.ok) throw new Error('Community metadata unavailable');
+      return r.json();
+    })
+    .catch((error) => {
+      metadata = null;
+      throw error;
+    });
   const info = await metadata;
   const describe = name => {
     const row = info[name.toLowerCase()];
     return { name, members: row?.[0] ?? null, adult: row?.[1] ?? null };
   };
-  const lookup = async key => (await related(key)).map(describe)
-    .filter(row => showAdult || row.adult === false);
+  const visible = row => showAdult === true || row.adult === false;
+  const lookup = async key => {
+    const names = await related(key);
+    const rows = names.map(describe).filter(visible);
+    // A hidden center can still have visible recommendations in the sidebar.
+    let graphBlocked = null;
+    if (!names.length) graphBlocked = 'missing';
+    else if (!visible(describe(key))) graphBlocked = 'center';
+    else if (!rows.length) graphBlocked = 'neighbors';
+    return { rows, graphBlocked };
+  };
   return { describe, lookup };
 }
 
 async function subgraph(startName, maxDepth = 2, filters = {}) {
   const { describe, lookup } = await recommendations(filters);
-  const neighbors = async key => (await lookup(key)).map(row => row.name);
   const depthCap = Math.max(1, Math.min(3, Number(maxDepth) || 2));
   const branchByDepth = depthCap === 1 ? [12] : depthCap === 2 ? [8, 4] : [6, 4, 3];
   const MAX_NODES = 75;
 
   const startKey = startName.toLowerCase();
-  if (!filters.showAdult && describe(startKey).adult !== false && (await related(startKey)).length) {
-    return { found: false, filtered: true, nodes: [], edges: [] };
+  const start = await lookup(startKey);
+  if (start.graphBlocked) {
+    return { found: false, graphBlocked: start.graphBlocked, filtered: start.graphBlocked === 'center',
+      nodes: [], edges: [] };
   }
+  const neighbors = async key => (key === startKey ? start : await lookup(key)).rows.map(row => row.name);
   const nodes = [{ key: startKey, name: startName, depth: 0 }];
   const index = new Map([[startKey, 0]]);
   const lists = new Map();
@@ -106,8 +124,7 @@ async function subgraph(startName, maxDepth = 2, filters = {}) {
   );
 
   // Keep all BFS tree edges plus strong cross-edges (top 6) so clusters stay readable.
-  const edges = [];
-  const seenEdge = new Set();
+  const pairs = new Map();
   for (const n of nodes) {
     const u = index.get(n.key);
     const rel = lists.get(n.key) || [];
@@ -121,18 +138,17 @@ async function subgraph(startName, maxDepth = 2, filters = {}) {
       const b = Math.max(u, v);
       const ek = `${a}:${b}`;
       if (rank >= 6 && !treeEdges.has(ek)) continue;
-      if (!seenEdge.has(ek)) {
-        seenEdge.add(ek);
-        edges.push([a, b, rank]);
-      }
+      // Each endpoint has its own ranking. Preserve the stronger direction.
+      const previous = pairs.get(ek);
+      if (!previous || rank < previous[2]) pairs.set(ek, [a, b, rank]);
     }
   }
 
   return {
     center: nodes[0].name,
-    found: (lists.get(startKey) || []).length > 0,
+    found: true,
     nodes: nodes.map(({ name, depth }) => ({ ...describe(name), depth })),
-    edges,
+    edges: [...pairs.values()],
   };
 }
 
@@ -140,7 +156,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === 'related' && typeof msg.sub === 'string' && msg.sub) {
     chrome.storage.local.get('showAdult')
       .then(recommendations)
-      .then(({ lookup }) => lookup(msg.sub.toLowerCase())).then(sendResponse, () => sendResponse(null));
+      .then(({ lookup }) => lookup(msg.sub.toLowerCase()))
+      // Older content scripts still expect an array during an upgrade.
+      .then(result => sendResponse(msg.withGraphStatus ? result : result.rows), () => sendResponse(null));
     return true;
   }
   if (msg?.type === 'subgraph' && typeof msg.sub === 'string' && msg.sub) {

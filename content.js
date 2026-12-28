@@ -10,6 +10,7 @@ const SHOWN = 10;
 let current = null; // lowercase subreddit of the panel being shown
 let currentName = null; // display casing from URL
 let related = [];
+let canGraph = false;
 let expanded = false;
 let collapsed = false;
 let enabled = false;
@@ -76,13 +77,22 @@ async function requestRelated(sub, id) {
   for (const delay of [0, 500, 1500]) {
     if (delay) await new Promise(resolve => setTimeout(resolve, delay));
     if (requestId !== id || !chrome.runtime?.id) return;
-    let list;
+    let result;
     try {
-      list = await chrome.runtime.sendMessage({ type: 'related', sub });
+      result = await chrome.runtime.sendMessage({ type: 'related', sub, withGraphStatus: true });
+      // Chromium can keep the 0.2.0 worker alive after updating the sidebar.
+      // Only that worker needs a separate graph check and retries on empty lists.
+      if (Array.isArray(result)) {
+        if (requestId !== id) return;
+        if (!result.length) continue;
+        const graph = await chrome.runtime.sendMessage({ type: 'subgraph', sub, depth: 1 }).catch(() => null);
+        result = { rows: result, graphBlocked: !graph?.found };
+      }
     } catch { continue; }
     if (requestId !== id) return;
-    if (!Array.isArray(list)) continue;
-    related = list.filter(row => /^[A-Za-z0-9_]+$/.test(row.name));
+    if (!Array.isArray(result?.rows)) continue;
+    related = result.rows.filter(row => /^[A-Za-z0-9_]+$/.test(row.name));
+    canGraph = !result.graphBlocked;
     render();
     return;
   }
@@ -125,12 +135,18 @@ function sidebarLabels(sidebar) {
     for (const child of root.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) {
         const text = child.data.trim();
-        if (/weekly\s*(visitors|contributions)/i.test(text)) labels.divider = null;
-        if (/weekly\s*visitors/i.test(text)) labels.visitors = root;
-        if (/weekly\s*contributions/i.test(text)) labels.contributions = root;
-        if (/^community\s*bookmarks$/i.test(text)) labels.bookmarks = root;
+        if (/weekly\s*visitors|visiteurs\s+hebdomadaires/i.test(text)) {
+          labels.visitors = root;
+          labels.divider = null;
+        }
+        if (/weekly\s*contributions|contributions\s+hebdomadaires/i.test(text)) {
+          labels.contributions = root;
+          labels.divider = null;
+        }
+        if (/^(community\s*bookmarks|favoris de la communauté)$/i.test(text)) labels.bookmarks = root;
       } else if (child.nodeType === Node.ELEMENT_NODE && child !== host &&
                  !child.matches('script, style, template, [hidden]')) {
+        if (child.matches('shreddit-subreddit-header')) labels.header = child;
         if (child.matches('hr, [role="separator"], shreddit-divider')) labels.divider = child;
         if (child.shadowRoot) {
           railObserver.observe(child.shadowRoot, observeOptions);
@@ -155,7 +171,7 @@ function communityInfo(sidebar) {
   observedRail = sidebar;
   placementDirty = false;
   railObserver.observe(sidebar, observeOptions);
-  const { visitors, contributions, bookmarks, divider } = sidebarLabels(sidebar);
+  const { visitors, contributions, bookmarks, divider, header } = sidebarLabels(sidebar);
   const up = node => node.parentNode || node.host;
   // The last divider before Bookmarks is the insertion point. Ignore any
   // earlier dividers above the stats, even with wrappers between sections.
@@ -173,7 +189,9 @@ function communityInfo(sidebar) {
     }
     if (!block) block = contributions;
   }
-  block ||= sidebar.querySelector('shreddit-subreddit-stats, [data-testid="community-stats"], .titlebox, .spacer');
+  // Old Reddit also wraps search and ads in .spacer. Prefer the actual title box.
+  block ||= sidebar.querySelector('shreddit-subreddit-stats, [data-testid="community-stats"], .titlebox') ||
+    header || sidebar.querySelector('.spacer');
   if (!block && bookmarks) {
     for (let node = bookmarks; node && node !== sidebar; node = up(node)) {
       const prev = previousWidget(node);
@@ -263,11 +281,15 @@ function render() {
   panel.classList.add(inside ? 'embedded' : 'card');
   // Buttons are rebuilt on every render; remember which one had focus.
   const focused = root.activeElement?.dataset.id;
-  const graphBtn = el('button', { textContent: 'graph', title: 'Explore similar subreddits in a graph' });
-  graphBtn.dataset.id = 'graph';
-  graphBtn.onclick = () => {
-    if (currentName) chrome.runtime.sendMessage({ type: 'openGraph', sub: currentName }).catch(() => {});
-  };
+  const actions = el('div', { className: 'actions' });
+  if (canGraph) {
+    const graphBtn = el('button', { textContent: 'graph', title: 'Explore similar subreddits in a graph' });
+    graphBtn.dataset.id = 'graph';
+    graphBtn.onclick = () => {
+      if (currentName) chrome.runtime.sendMessage({ type: 'openGraph', sub: currentName }).catch(() => {});
+    };
+    actions.append(graphBtn);
+  }
   const toggle = el('button', { textContent: collapsed ? 'show' : 'hide' });
   toggle.dataset.id = 'toggle';
   toggle.onclick = () => {
@@ -275,9 +297,8 @@ function render() {
     chrome.storage.local.set({ collapsed });
     render();
   };
-  panel.append(
-    el('header', {}, el('h2', { textContent: 'Related communities' }), el('div', { className: 'actions' }, graphBtn, toggle))
-  );
+  actions.append(toggle);
+  panel.append(el('header', {}, el('h2', { textContent: 'Related communities' }), actions));
 
   if (!collapsed) {
     const ul = el('ul');

@@ -8,6 +8,7 @@
 'use strict';
 const fs = require('fs');
 const path = require('path');
+const { replaceOutput } = require('../pipeline/lib/output');
 
 const { positionals: [src, communityFile], values } = require('node:util').parseArgs({
   allowPositionals: true, options: { through: { type: 'string' } },
@@ -17,6 +18,9 @@ if (!src || !fs.existsSync(path.join(src, 'meta.json'))) {
   process.exit(1);
 }
 const meta = JSON.parse(fs.readFileSync(path.join(src, 'meta.json'), 'utf8'));
+if (!Number.isSafeInteger(meta.subreddits) || meta.subreddits < 1) {
+  throw new Error('Expected a positive subreddit count in meta.json');
+}
 const through = values.through ?? meta.through;
 if (through !== undefined && !/^\d{4}-(0[1-9]|1[0-2])$/.test(through)) {
   throw new Error('Expected the last comment month as YYYY-MM');
@@ -36,36 +40,77 @@ const excluded = new Set(
 );
 const allowed = (name) => /^\w+$/.test(name) && !excluded.has(name.toLowerCase());
 
-const shards = Array.from({ length: 256 }, () => []);
-// Reuse the bundled snapshot when no new metadata file is supplied.
-const metadata = JSON.parse(fs.readFileSync(communityFile || path.join(dest, 'communities.json'), 'utf8'));
-const communities = Object.create(null);
-let subs = 0;
+const lists = new Map();
+let read = 0;
 for (const f of fs.readdirSync(src)) {
   if (!/^[a-z0-9_]\.json$/.test(f)) continue;
   const data = JSON.parse(fs.readFileSync(path.join(src, f), 'utf8'));
-  for (const [name, related] of Object.entries(data)) {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid shard: ' + f);
+  for (const [key, related] of Object.entries(data)) {
+    read++;
+    const name = key.toLowerCase();
     if (!allowed(name)) continue;
-    const valid = related.filter(allowed);
-    if (!valid.length) continue;
-    shards[shardOf(name)].push(`${name}\t${valid.join(' ')}`);
-    const row = metadata[name];
-    const info = Array.isArray(row) ? { subscribers: row[0], over18: row[1] } : row;
-    if (Number.isSafeInteger(info?.subscribers) && info.subscribers >= 0 && typeof info.over18 === 'boolean') {
-      communities[name] = [info.subscribers, info.over18];
+    if (lists.has(name)) throw new Error('Duplicate community: ' + name);
+    if (!Array.isArray(related) || !related.length || related.some(n => typeof n !== 'string')) {
+      throw new Error('Invalid list for ' + name);
     }
-    subs++;
+    const valid = related.filter(allowed);
+    const targets = new Set(valid.map(n => n.toLowerCase()));
+    if (targets.has(name) || targets.size !== valid.length) throw new Error('Duplicate or self-link: ' + name);
+    lists.set(name, valid);
+  }
+}
+if (read !== meta.subreddits) throw new Error(`Incomplete input: expected ${meta.subreddits} lists, read ${read}`);
+for (const related of lists.values()) {
+  for (const target of related) {
+    if (!lists.has(target.toLowerCase())) throw new Error('Missing list for ' + target);
   }
 }
 
-if (subs && !Object.keys(communities).length) throw new Error('No matching community metadata');
-fs.rmSync(dest, { recursive: true, force: true });
-fs.mkdirSync(dest);
-shards.forEach((lines, i) => {
-  fs.writeFileSync(path.join(dest, `${i.toString(16).padStart(2, '0')}.txt`), lines.join('\n') + '\n');
+// An exclusion can empty a list, which in turn can empty its parents.
+let removed;
+do {
+  removed = false;
+  for (const [name, related] of lists) {
+    if (related.some(n => lists.has(n.toLowerCase()))) continue;
+    lists.delete(name);
+    removed = true;
+  }
+} while (removed);
+const subs = lists.size;
+if (!subs) throw new Error('No usable related lists remain');
+
+// Reuse the bundled snapshot when no new metadata file is supplied.
+const source = JSON.parse(fs.readFileSync(communityFile || path.join(dest, 'communities.json'), 'utf8'));
+if (!source || typeof source !== 'object' || Array.isArray(source)) throw new Error('Invalid community metadata');
+const metadata = Object.create(null);
+for (const [key, row] of Object.entries(source)) {
+  const name = key.toLowerCase();
+  if (!lists.has(name)) continue;
+  if (Object.hasOwn(metadata, name)) throw new Error('Duplicate community metadata: ' + name);
+  const [members, adult] = Array.isArray(row) ? row : [row?.subscribers, row?.over18];
+  if (!Number.isSafeInteger(members) || members < 0 || typeof adult !== 'boolean') {
+    throw new Error('Invalid community metadata: ' + name);
+  }
+  metadata[name] = [members, adult];
+}
+const communities = Object.create(null);
+const shards = Array.from({ length: 256 }, () => []);
+for (const [name, related] of lists) {
+  const valid = related.filter(n => lists.has(n.toLowerCase()));
+  shards[shardOf(name)].push(`${name}\t${valid.join(' ')}`);
+  if (metadata[name]) communities[name] = metadata[name];
+}
+if (!Object.keys(communities).length) throw new Error('No matching community metadata');
+
+const generated = file => file.isFile() && /^(?:[0-9a-f]{2}\.txt|(?:meta|communities)\.json)$/.test(file.name);
+replaceOutput(dest, generated, dir => {
+  shards.forEach((lines, i) => {
+    fs.writeFileSync(path.join(dir, `${i.toString(16).padStart(2, '0')}.txt`), lines.join('\n') + '\n');
+  });
+  fs.writeFileSync(path.join(dir, 'communities.json'), JSON.stringify(communities));
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({ created: meta.created, subreddits: subs, through }));
 });
-fs.writeFileSync(path.join(dest, 'communities.json'), JSON.stringify(communities));
-fs.writeFileSync(path.join(dest, 'meta.json'), JSON.stringify({ created: meta.created, subreddits: subs, through }));
 
 const bytes = fs.readdirSync(dest).reduce((n, f) => n + fs.statSync(path.join(dest, f)).size, 0);
 console.log(`imported ${subs} subreddits into 256 shards, ${(bytes / 1e6).toFixed(1)} MB`);

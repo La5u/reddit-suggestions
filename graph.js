@@ -3,6 +3,7 @@ const canvas = document.getElementById('canvas');
 const ctx = canvas.getContext('2d');
 const subInput = document.getElementById('sub-input');
 const searchForm = document.getElementById('search');
+const searchError = document.getElementById('search-error');
 const openLink = document.getElementById('open-reddit');
 const countsEl = document.getElementById('counts');
 const emptyEl = document.getElementById('empty');
@@ -123,14 +124,20 @@ function worldFromScreen(sx, sy) {
 
 function nodeAt(sx, sy) {
   const { x, y } = worldFromScreen(sx, sy);
+  let nearest = -1;
+  let distance = Infinity;
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
     const r = (RADII[n.depth] || 5) + 5 / zoom;
     const dx = x - n.x * spreadX;
     const dy = y - n.y * spreadY;
-    if (dx * dx + dy * dy <= r * r) return i;
+    const squared = dx * dx + dy * dy;
+    if (squared <= r * r && squared < distance) {
+      nearest = i;
+      distance = squared;
+    }
   }
-  return -1;
+  return nearest;
 }
 
 function initPositions(rawNodes) {
@@ -332,9 +339,31 @@ function startSim(energy = 1) {
   if (!rafId) rafId = requestAnimationFrame(tick);
 }
 
+function subredditName(input) {
+  let text = input.trim();
+  if (/^(?:[\w-]+\.)*reddit\.com\//i.test(text)) text = 'https://' + text;
+  if (/^https?:\/\//i.test(text)) {
+    let url;
+    try { url = new URL(text); } catch { return null; }
+    if (!/(^|\.)reddit\.com$/i.test(url.hostname) || !/^\/r\//i.test(url.pathname)) return null;
+    text = url.pathname;
+  }
+  if (/^\/?r\//i.test(text)) return text.match(/^\/?r\/(\w+)(?:[/?#]|$)/i)?.[1];
+  return text.match(/^(\w+)\/?$/)?.[1];
+}
+
+function showSearchError(message) {
+  subInput.setAttribute('aria-invalid', String(!!message));
+  searchError.textContent = message;
+}
+
 async function loadSub(sub, depth = currentDepth, push = true) {
-  const clean = (sub || '').trim().replace(/^\/?r\//i, '').replace(/\/.*$/, '');
-  if (!clean || !/^[A-Za-z0-9_]+$/.test(clean)) return;
+  const clean = subredditName(sub);
+  if (!clean) {
+    showSearchError('Enter a community name or a Reddit link like reddit.com/r/linux.');
+    return;
+  }
+  showSearchError('');
 
   const id = ++loadId;
   depth = [1, 2, 3].includes(depth) ? depth : 2;
@@ -355,7 +384,8 @@ async function loadSub(sub, depth = currentDepth, push = true) {
 
   const data = await chrome.runtime.sendMessage({ type: 'subgraph', sub: clean, depth }).catch(() => null);
   if (id !== loadId) return;
-  filteredCenter = !!data?.filtered;
+  // The 0.2.0 worker sent a filtered flag or a single rated node with no links.
+  filteredCenter = !data || data.filtered || data.graphBlocked === 'center';
   updateOpenLink();
   hovered = dragged = -1;
   panning = false;
@@ -366,8 +396,10 @@ async function loadSub(sub, depth = currentDepth, push = true) {
     edges = [];
     adjacency = [];
     countsEl.textContent = '';
-    if (data?.filtered) {
+    if (data && filteredCenter) {
       emptyEl.textContent = 'This community is hidden by your 18+ and unrated setting.';
+    } else if (data?.graphBlocked === 'neighbors' || data?.nodes?.[0]?.adult === false) {
+      emptyEl.textContent = 'Your 18+ and unrated setting hides all related communities.';
     } else {
       emptyEl.textContent = data ? `No data found for r/${clean}` : 'Graph unavailable. Try again.';
     }
@@ -508,6 +540,7 @@ canvas.addEventListener(
   { passive: false }
 );
 
+subInput.addEventListener('input', () => showSearchError(''));
 searchForm.addEventListener('submit', (e) => {
   e.preventDefault();
   loadSub(subInput.value, currentDepth, true);

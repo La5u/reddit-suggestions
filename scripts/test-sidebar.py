@@ -14,35 +14,61 @@ layouts = [
     f'<div id="stats">291K 5.4K</div><hr id="divider">{bookmarks}',
     f'<stats-card><template shadowrootmode="open">{stats}<hr id="divider">{bookmarks}</template></stats-card>',
     f'{stats}<section><hr id="divider"><div>{bookmarks}</div></section>',
+    '<h3>Communauté</h3><hr><section id="stats"><span>Visiteurs hebdomadaires</span>'
+    '<b>Contributions hebdomadaires</b></section><hr id="divider"><h3>Favoris de la communauté</h3>',
+    '<h3>Community</h3><hr><section id="stats" data-testid="community-stats">123</section>'
+    '<hr id="divider"><h3>Links</h3>',
 ]
 
 
-def mixed_list():
+def rating_cases():
     # Find a mixed list in this snapshot without tying the test to a particular rating.
     data = extension / 'data'
     info = json.loads((data / 'communities.json').read_text())
+    cases = {}
     for shard in sorted(data.glob('??.txt')):
         for line in shard.read_text().splitlines():
             if not line:
                 continue
             sub, names = line.split('\t')
-            rows = {name: info[name.lower()][1] for name in names.split()[:10] if name.lower() in info}
-            if True in rows.values() and False in rows.values():
-                return sub, next(name for name, adult in rows.items() if adult)
-    raise AssertionError('Expected at least one list with both ratings')
+            flags = [info.get(name.lower(), [None, None])[1] for name in names.split()]
+            if info.get(sub, [None, None])[1] is not False:
+                if False in flags:
+                    cases['hidden'] = sub
+            elif False not in flags:
+                cases['filtered'] = sub
+            elif True in flags[:10]:
+                cases['mixed'] = (sub, names.split()[flags.index(True)])
+            if len(cases) == 3:
+                return cases
+    raise AssertionError('Expected mixed, hidden and fully filtered lists')
 
 
 with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
     context = pw.chromium.launch_persistent_context(
         profile, executable_path=shutil.which('chromium-browser') or shutil.which('chromium'),
-        args=['--disable-features=DisableLoadExtensionCommandLineSwitch',
+        args=['--mute-audio', '--disable-features=DisableLoadExtensionCommandLineSwitch',
               f'--disable-extensions-except={extension}', f'--load-extension={extension}'])
     try:
         page = context.pages[0]
         page.set_default_timeout(6000)
-        context.route('**/*', lambda r: r.fulfill(
+        context.route('https://*.reddit.com/**', lambda r: r.fulfill(
             content_type='text/html', body='<div id="right-sidebar-container" style="width:300px"></div>'))
+        worker = context.service_workers[0] if context.service_workers else context.wait_for_event('serviceworker')
+        # Fail one metadata read, then one shard read. A single navigation must recover.
+        worker.evaluate('''() => {
+            const original = globalThis.fetch;
+            const calls = globalThis.readAttempts = {meta: 0, shard: 0};
+            globalThis.fetch = async (url, ...args) => {
+                const key = url.endsWith('communities.json') ? 'meta' : 'shard';
+                if (++calls[key] === 1) throw Error('Simulated read failure');
+                return original(url, ...args);
+            };
+        }''')
         page.goto('https://www.reddit.com/r/linux/')
+        page.locator('.panel a').first.wait_for()
+        assert worker.evaluate('readAttempts') == {'meta': 2, 'shard': 2}
+        print('Sidebar recovered from both read failures without reload')
         for layout in layouts:
             page.locator('#right-sidebar-container').evaluate(
                 '(rail, html) => rail.setHTMLUnsafe(html)', f'<section>{layout}</section>')
@@ -65,14 +91,27 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
             })''')
             assert len(styles) == 2 and styles[0] == styles[1]
             assert panel['y'] + panel['height'] <= divider['y']
-        print('Sidebar geometry passed for all four layouts')
+        page.goto('https://old.reddit.com/r/linux/')
+        page.locator('#right-sidebar-container').evaluate('''rail => {
+            rail.className = 'side';
+            rail.removeAttribute('id');
+            rail.innerHTML = '<div class="spacer">Search</div>' +
+                '<div class="spacer"><div class="titlebox">Community</div></div>' +
+                '<div class="spacer" id="mods">Moderators</div>';
+        }''')
+        page.locator('.panel.info').wait_for()
+        assert page.locator('.panel').evaluate('''p => {
+            const host = p.getRootNode().host;
+            return host.previousElementSibling.querySelector('.titlebox') && host.nextElementSibling.id === 'mods';
+        }''')
+        print('Sidebar geometry passed on modern, French, shadow DOM and old Reddit layouts')
 
-        sub, adult = mixed_list()
+        cases = rating_cases()
+        sub, adult = cases['mixed']
         page.goto(f'https://www.reddit.com/r/{sub}/')
         page.locator('.panel a').first.wait_for()
         link = page.locator(f'.panel a[href$="/r/{adult}/"]')
         assert link.count() == 0
-        worker = context.service_workers[0]
         worker.evaluate('chrome.storage.local.set({showAdult: true})')
         mark = link.locator('sup')
         mark.wait_for()
@@ -88,5 +127,44 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
         page.locator('.panel a').first.wait_for()
         assert link.count() == 0
         print('18+ marker and opt-in passed')
+
+        page.goto(f'https://www.reddit.com/r/{cases["hidden"]}/')
+        page.locator('.panel a').first.wait_for()
+        button = page.locator('[data-id=graph]')
+        assert button.count() == 0
+        worker.evaluate('chrome.storage.local.set({showAdult: true})')
+        button.wait_for()
+        with context.expect_page(timeout=5000) as opened:
+            button.click()
+        graph = opened.value
+        graph.set_default_timeout(6000)
+        graph.locator('#counts').wait_for()
+        worker.evaluate('chrome.storage.local.set({showAdult: false})')
+        graph.locator('#empty').wait_for()
+        assert 'hidden' in graph.locator('#empty').inner_text()
+        assert graph.locator('#open-reddit').is_hidden()
+        graph.locator('#sub-input').fill(cases['filtered'])
+        graph.locator('#sub-input').press('Enter')
+        graph.get_by_text('hides all related communities', exact=False).wait_for()
+        assert graph.locator('#open-reddit').is_visible()
+        graph.close()
+        page.locator('.panel a').first.wait_for()
+        assert button.count() == 0
+        print('Hidden centers keep safe links and filtered neighbors get the correct message')
+
+        # Replay the 0.2.0 worker's array response before the async handler answers.
+        worker.evaluate('''() => {
+            let first = true;
+            chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+                if (msg.type !== 'related') return;
+                reply(first ? [] : [{name: 'LegacyResult', adult: false, members: 42}]);
+                first = false;
+            });
+        }''')
+        for center, available in [('linux', True), (cases['hidden'], False)]:
+            page.goto(f'https://www.reddit.com/r/{center}/')
+            page.locator('.panel a[href$="/r/LegacyResult/"]').wait_for()
+            assert button.count() == int(available)
+        print('Upgraded sidebar handles a cached 0.2.0 worker and checks graph availability')
     finally:
         context.close()

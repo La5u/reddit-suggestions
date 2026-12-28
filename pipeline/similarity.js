@@ -15,8 +15,9 @@
 const fs = require('fs');
 const path = require('path');
 const { parseArgs } = require('util');
-const { forEachLine, stdinStream, U32Writer, forEachBasket } = require('./lib/io');
+const { forEachLine, U32Writer, forEachBasket } = require('./lib/io');
 const { PairTable } = require('./lib/pair-table');
+const { replaceOutput } = require('./lib/output');
 
 const { values: opts } = parseArgs({
   options: {
@@ -39,6 +40,12 @@ const MIN_OVERLAP = Number(opts['min-overlap']);
 const MAX_SUBS = Number(opts['max-subs']);
 const MAX_BYTES = Number(opts['max-gb']) * 2 ** 30;
 
+for (const option of ['shards', 'top', 'min-commenters', 'min-overlap', 'max-subs']) {
+  const value = Number(opts[option]);
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error('--' + option + ' must be a positive integer');
+}
+if (!Number.isFinite(MAX_BYTES) || MAX_BYTES <= 0) throw new Error('--max-gb must be positive and finite');
+
 const log = (msg) => process.stderr.write(`[${new Date().toISOString().slice(11, 19)}] ${msg}\n`);
 const userWeight = (n) => 1 / Math.log2(n + 1);
 
@@ -50,37 +57,39 @@ async function readPairs(rawFile) {
   const writer = new U32Writer(rawFile);
   let users = 0;
   let author = null;
-  let basket = [];
+  const basket = new Set();
 
   const endUser = () => {
-    if (!basket.length) return;
-    writer.push(basket.length);
+    if (!basket.size) return;
+    writer.push(basket.size);
     for (const id of basket) {
       writer.push(id);
       commenters[id]++;
     }
     users++;
-    basket = [];
+    basket.clear();
   };
 
-  await forEachLine(stdinStream(), (buf, start, end) => {
+  // A blocking fs read on an idle pipe can hold up cancellation indefinitely.
+  await forEachLine(process.stdin, (buf, start, end) => {
     const tab = buf.indexOf(9, start);
-    if (tab === -1 || tab >= end) return;
+    if (tab <= start || tab >= end - 1) throw new Error('Expected author and subreddit separated by a tab');
     const user = buf.toString('latin1', start, tab);
     const sub = buf.toString('latin1', tab + 1, end);
     if (user !== author) {
       endUser();
       author = user;
     }
-    if (!opts['keep-profiles'] && sub.startsWith('u_')) return;
-    let id = ids.get(sub);
+    const key = sub.toLowerCase();
+    if (!opts['keep-profiles'] && key.startsWith('u_')) return;
+    let id = ids.get(key);
     if (id === undefined) {
       id = names.length;
-      ids.set(sub, id);
+      ids.set(key, id);
       names.push(sub);
       commenters.push(0);
     }
-    basket.push(id);
+    basket.add(id);
   });
   endUser();
   writer.close();
@@ -101,7 +110,7 @@ function filterBaskets(rawFile, basketFile, commenters) {
 
   const D = new Float64Array(kept.length);
   const writer = new U32Writer(basketFile);
-  const scratch = new Uint32Array(1 << 20);
+  const scratch = new Uint32Array(Math.min(MAX_SUBS, kept.length));
   let skippedUsers = 0;
   let pairBound = 0;
 
@@ -167,7 +176,7 @@ class TopList {
 // Pass 3: count weighted co-occurrence one shard at a time.
 function computeShard(basketFile, shard, D, results) {
   const table = new PairTable(MAX_BYTES);
-  const mine = new Uint32Array(MAX_SUBS);
+  const mine = new Uint32Array(Math.min(MAX_SUBS, D.length));
   forEachBasket(basketFile, (buf, off, n) => {
     let m = 0;
     for (let i = off; i < off + n; i++) if (buf[i] % SHARDS === shard) mine[m++] = buf[i];
@@ -193,10 +202,16 @@ function fileKey(name) {
   return /[a-z0-9]/.test(c) ? c : '_';
 }
 
-function writeOutput(names, kept, results) {
-  fs.rmSync(opts.out, { recursive: true, force: true });
-  fs.mkdirSync(opts.out, { recursive: true });
-  if (opts.scores) fs.mkdirSync(path.join(opts.out, 'scores'));
+function generated(entry, dir) {
+  const shard = file => file.isFile() && /^[a-z0-9_]\.json$/.test(file.name);
+  if (entry.isDirectory() && entry.name === 'scores') {
+    return fs.readdirSync(path.join(dir, 'scores'), { withFileTypes: true }).every(shard);
+  }
+  return shard(entry) || (entry.isFile() && entry.name === 'meta.json');
+}
+
+function writeOutput(dir, names, kept, results, users) {
+  if (opts.scores) fs.mkdirSync(path.join(dir, 'scores'));
   const files = {};
   const scoreFiles = {};
   let subs = 0;
@@ -205,9 +220,9 @@ function writeOutput(names, kept, results) {
     const key = names[kept[a]].toLowerCase();
     const k = fileKey(key);
     const top = list.sorted();
-    (files[k] ||= {})[key] = top.map((r) => names[kept[r.id]]);
+    (files[k] ||= Object.create(null))[key] = top.map((r) => names[kept[r.id]]);
     if (opts.scores) {
-      (scoreFiles[k] ||= {})[key] = top.map((r) => [
+      (scoreFiles[k] ||= Object.create(null))[key] = top.map((r) => [
         names[kept[r.id]],
         Number(r.score.toFixed(5)),
         r.overlap,
@@ -215,22 +230,29 @@ function writeOutput(names, kept, results) {
     }
     subs++;
   });
+  if (!subs) throw new Error('No related lists found. Check the input and scoring thresholds.');
   for (const [k, data] of Object.entries(files)) {
-    fs.writeFileSync(path.join(opts.out, `${k}.json`), JSON.stringify(data));
+    fs.writeFileSync(path.join(dir, `${k}.json`), JSON.stringify(data));
   }
   for (const [k, data] of Object.entries(scoreFiles)) {
-    fs.writeFileSync(path.join(opts.out, 'scores', `${k}.json`), JSON.stringify(data));
+    fs.writeFileSync(path.join(dir, 'scores', `${k}.json`), JSON.stringify(data));
   }
+  fs.writeFileSync(path.join(dir, 'meta.json'), JSON.stringify({
+    created: new Date().toISOString(),
+    users,
+    subreddits: subs,
+    params: { top: TOP, minCommenters: MIN_COMMENTERS, minOverlap: MIN_OVERLAP, maxSubs: MAX_SUBS },
+  }, null, 2));
   return subs;
 }
 
-async function main() {
-  fs.mkdirSync(opts.tmp, { recursive: true });
-  const rawFile = path.join(opts.tmp, 'baskets-raw.u32');
-  const basketFile = path.join(opts.tmp, 'baskets.u32');
+async function score(tmp) {
+  const rawFile = path.join(tmp, 'baskets-raw.u32');
+  const basketFile = path.join(tmp, 'baskets.u32');
 
   log('pass 1: reading pairs');
   const { names, commenters, users } = await readPairs(rawFile);
+  if (!users) throw new Error('No input pairs');
   log(`  ${users} users, ${names.length} subreddits`);
 
   log(`pass 2: keeping subreddits with >= ${MIN_COMMENTERS} commenters`);
@@ -240,27 +262,27 @@ async function main() {
   log(`  at most ${(pairBound / 1e6).toFixed(1)}M pair updates`);
 
   const results = new Array(kept.length);
-  for (let s = 0; s < SHARDS; s++) {
+  const passes = Math.min(SHARDS, kept.length);
+  for (let s = 0; s < passes; s++) {
+    // Let pending cancellation signals run between synchronous passes.
+    await new Promise(setImmediate);
     const entries = computeShard(basketFile, s, D, results);
-    log(`pass 3: shard ${s + 1}/${SHARDS}, ${(entries / 1e6).toFixed(1)}M distinct pairs`);
+    log(`pass 3: shard ${s + 1}/${passes}, ${(entries / 1e6).toFixed(1)}M distinct pairs`);
   }
   fs.rmSync(basketFile);
 
-  const subs = writeOutput(names, kept, results);
-  fs.writeFileSync(
-    path.join(opts.out, 'meta.json'),
-    JSON.stringify(
-      {
-        created: new Date().toISOString(),
-        users,
-        subreddits: subs,
-        params: { top: TOP, minCommenters: MIN_COMMENTERS, minOverlap: MIN_OVERLAP, maxSubs: MAX_SUBS },
-      },
-      null,
-      2
-    )
-  );
+  await new Promise(setImmediate);
+  const subs = replaceOutput(opts.out, generated, dir => writeOutput(dir, names, kept, results, users));
   log(`done: related lists for ${subs} subreddits in ${opts.out}/`);
+}
+
+async function main() {
+  fs.mkdirSync(opts.tmp, { recursive: true });
+  const tmp = fs.mkdtempSync(path.join(opts.tmp, 'baskets-'));
+  process.once('exit', () => fs.rmSync(tmp, { recursive: true }));
+  process.once('SIGINT', () => process.exit(130));
+  process.once('SIGTERM', () => process.exit(143));
+  await score(tmp);
 }
 
 main().catch((err) => {

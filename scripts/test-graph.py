@@ -1,13 +1,15 @@
 """Run with python3 scripts/test-graph.py using Playwright and local Chromium."""
 from pathlib import Path
+import re
+import shutil
 import tempfile
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 extension = Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     ctx = pw.chromium.launch_persistent_context(
-        tmp, executable_path='/usr/bin/chromium-browser',
-        args=['--disable-features=DisableLoadExtensionCommandLineSwitch',
+        tmp, executable_path=shutil.which('chromium-browser') or shutil.which('chromium'),
+        args=['--mute-audio', '--disable-features=DisableLoadExtensionCommandLineSwitch',
               f'--disable-extensions-except={extension}', f'--load-extension={extension}'])
     try:
         worker = ctx.service_workers[0] if ctx.service_workers else ctx.wait_for_event('serviceworker')
@@ -61,5 +63,36 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
         assert page.evaluate('zoom') > 1
         print('Graph sizing, labels and pointer interactions passed')
+
+        page.set_viewport_size(dict(width=320, height=480))
+        counts = page.locator('#counts')
+        previous = counts.inner_text()
+        page.locator('[data-depth="3"]').click()
+        expect(counts).not_to_have_text(previous)
+        assert page.evaluate('nodes.some(n => n.depth === 3)')
+        assert page.evaluate('''() => nodes.every((n, i) =>
+            nodeAt(n.x * spreadX * zoom + panX, n.y * spreadY * zoom + panY) === i)''')
+        target = page.evaluate('nodes[7].name')
+        x, y = page.evaluate('[nodes[7].x * spreadX + panX, nodes[7].y * spreadY + panY]')
+        page.mouse.click(x, y)
+        open_link = page.locator('#open-reddit')
+        expect(open_link).to_have_text(f'Open r/{target} ↗')
+        print('Three-hop graph at 320 × 480 selects the nearest node')
+
+        search = page.locator('#sub-input')
+        error = page.locator('#search-error')
+        for invalid in ['not valid', '', 'r/', 'https://notreddit.com/r/linux', 'https://www.reddit.com/user/example']:
+            previous = page.url
+            search.fill(invalid)
+            search.press('Enter')
+            error.wait_for()
+            assert page.url == previous and search.get_attribute('aria-invalid') == 'true'
+        for value, key in [('https://www.reddit.com/r/python/comments/123/?q=x#post', 'python'),
+                           ('old.reddit.com/r/linux/', 'linux'), ('/r/python', 'python'), ('linux', 'linux')]:
+            search.fill(value)
+            search.press('Enter')
+            expect(open_link).to_have_text(re.compile(f'Open r/{key} ↗', re.I))
+            assert error.is_hidden() and search.input_value().lower() == key
+        print('Graph search handles Reddit URLs, paths, names and invalid input')
     finally:
         ctx.close()

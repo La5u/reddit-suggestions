@@ -48,6 +48,7 @@
         border-bottom: 1px solid var(--border);
       }
       form {
+        position: relative;
         display: flex;
         align-items: center;
         background: var(--bg);
@@ -58,6 +59,19 @@
       form span {
         color: var(--muted);
         user-select: none;
+      }
+      #search-error:not(:empty) {
+        position: absolute;
+        left: 0;
+        top: calc(100% + 6px);
+        z-index: 1;
+        width: min(270px, 100vw - 32px);
+        padding: 8px 10px;
+        color: var(--text);
+        background: var(--bg);
+        border: 1px solid var(--accent);
+        border-radius: 6px;
+        font-size: 13px;
       }
       input[type='text'] {
         border: 0;
@@ -133,6 +147,9 @@
         inset: 0;
         display: none;
         place-items: center;
+        text-align: center;
+        padding: 16px;
+        overflow-wrap: anywhere;
         color: var(--muted);
         pointer-events: none;
       }
@@ -142,7 +159,8 @@
     <header>
       <form id="search" autocomplete="off">
         <span>r/</span>
-        <input id="sub-input" type="text" placeholder="subreddit" aria-label="Subreddit name" />
+        <input id="sub-input" type="text" placeholder="subreddit" aria-label="Subreddit name" aria-describedby="search-error" />
+        <div id="search-error" role="alert"></div>
       </form>
       <div class="hops" role="group" aria-label="Graph depth">
         <button type="button" data-depth="1" aria-pressed="false">1 hop</button>
@@ -154,7 +172,7 @@
     </header>
     <canvas id="canvas" tabindex="0" aria-label="Subreddit graph. Use arrow keys to select and Enter to recenter."></canvas>
     <span id="selection" role="status" style="position:absolute;clip-path:inset(50%)"></span>
-    <div id="empty"></div>
+    <div id="empty" role="status"></div>
     <div id="status">Click or use arrows and Enter to recenter · Ctrl/middle-click to open on Reddit · Drag to move/pan · Scroll to zoom</div>
     <script src="graph.js"></script>
   </body>
