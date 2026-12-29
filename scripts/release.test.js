@@ -107,11 +107,28 @@ test('import validates the source, lowercases keys and prunes chains of excluded
   write('ratings.json', ratings);
   const result = run(lists);
   assert.equal(result.status, 0, result.stderr);
-  const rows = fs.readdirSync(file('data')).filter(f => f.endsWith('.txt'))
-    .flatMap(f => read('data/' + f).split('\n')).filter(Boolean);
-  assert.deepEqual(rows.sort(), ['alpha\tBeta', 'beta\tAlpha']);
+  const rows = () => fs.readdirSync(file('data')).filter(f => f.endsWith('.txt'))
+    .flatMap(f => read('data/' + f).split('\n')).filter(Boolean).sort();
+  const original = rows();
+  assert.deepEqual(original, ['alpha\tBeta', 'beta\tAlpha']);
   assert.deepEqual(JSON.parse(read('data/communities.json')), { alpha: [1, false], beta: [2, true] });
   assert.deepEqual(JSON.parse(read('data/meta.json')), { subreddits: 2, through: '2026-10' });
+
+  const scored = { ...lists, Alpha: ['Blocked', 'Parent', 'Beta'] };
+  const scores = { Alpha: [['Blocked', .9], ['Parent', .7], ['Beta', .4]],
+    beta: [['Alpha', .4]], parent: [['Orphan', .2]], orphan: [['Blocked', 0]] };
+  for (const invalid of [null, [], [['Beta', .4]], [['Blocked', .9], ['Parent', .7], ['Other', .4]],
+    ...[1.1, null, '1', -.1, .5].map(value => [['Blocked', value], ...scores.Alpha.slice(1)])]) {
+    write('src/scores/a.json', { ...scores, Alpha: invalid });
+    const result = run(scored);
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Invalid similarity scores/);
+    assert.deepEqual(rows(), original);
+  }
+  write('src/scores/a.json', scores);
+  const imported = run(scored);
+  assert.equal(imported.status, 0, imported.stderr);
+  assert.deepEqual(rows(), ['alpha\tBeta |0.4', 'beta\tAlpha |0.4']);
 });
 
 test('a failed write or install restores the previous output', t => {

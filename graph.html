@@ -130,18 +130,23 @@
       }
       canvas.dragging { cursor: grabbing; }
       canvas.pointer { cursor: pointer; }
-      #status {
+      footer {
         position: fixed;
         left: 14px;
+        right: 14px;
         bottom: 12px;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        align-items: center;
+        justify-content: space-between;
         font-size: 12px;
         color: var(--muted);
-        background: color-mix(in srgb, var(--surface) 85%, transparent);
-        padding: 5px 9px;
-        border-radius: 6px;
-        border: 1px solid var(--border);
         pointer-events: none;
       }
+      #key { display: flex; align-items: center; gap: 6px; }
+      #key svg:last-of-type { margin-inline-start: 10px; }
+      #status, #key { background: color-mix(in srgb, var(--bg) 90%, transparent); }
       #empty {
         position: fixed;
         inset: 0;
@@ -170,10 +175,21 @@
       <a id="open-reddit" class="open-link" target="_blank" rel="noopener noreferrer">Open on Reddit ↗</a>
       <span id="counts" class="meta"></span>
     </header>
-    <canvas id="canvas" tabindex="0" aria-label="Subreddit graph. Use arrow keys to select and Enter to recenter."></canvas>
+    <canvas id="canvas" tabindex="0" aria-label="Subreddit graph. Use arrow keys to select and Enter to recenter."
+      aria-describedby="key"></canvas>
     <span id="selection" role="status" style="position:absolute;clip-path:inset(50%)"></span>
     <div id="empty" role="status"></div>
-    <div id="status">Click or use arrows and Enter to recenter · Ctrl/middle-click to open on Reddit · Drag to move/pan · Scroll to zoom</div>
+    <footer>
+      <div id="status">Click to recenter · Ctrl/middle-click to open · Drag to move · Scroll to zoom</div>
+      <div id="key">
+        <svg width="20" height="12" aria-hidden="true" fill="currentColor">
+          <circle cx="3" cy="6" r="2.5"/><circle cx="14" cy="6" r="5"/>
+        </svg><span>Size by members</span>
+        <svg width="20" height="12" aria-hidden="true" stroke="currentColor">
+          <path d="M1 3h18" opacity=".55"/><path d="M1 9h18" stroke-width="2.5"/>
+        </svg><span>Links by relevance</span>
+      </div>
+    </footer>
     <script src="graph.js"></script>
   </body>
 </html>

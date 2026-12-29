@@ -30,17 +30,22 @@ def rating_cases():
         for line in shard.read_text().splitlines():
             if not line:
                 continue
-            sub, names = line.split('\t')
+            sub, names = line.partition(' |')[0].split('\t')
             flags = [info.get(name.lower(), [None, None])[1] for name in names.split()]
             if info.get(sub, [None, None])[1] is not False:
                 if False in flags:
                     cases['hidden'] = sub
             elif False not in flags:
                 cases['filtered'] = sub
-            elif True in flags[:10]:
-                cases['mixed'] = (sub, names.split()[flags.index(True)])
-            if len(cases) == 3:
+            else:
+                if True in flags[:10]:
+                    cases['mixed'] = (sub, names.split()[flags.index(True)])
+                if None in flags[:10]:
+                    cases['unrated'] = (sub, names.split()[flags.index(None)])
+            if len(cases) == 4:
                 return cases
+    if {'mixed', 'hidden', 'filtered'} <= cases.keys():
+        return cases  # A fully rated dataset has no unrated example.
     raise AssertionError('Expected mixed, hidden and fully filtered lists')
 
 
@@ -58,20 +63,27 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
         # Fail one metadata read, then one shard read. A single navigation must recover.
         worker.evaluate('''() => {
             const original = globalThis.fetch;
+            const data = chrome.runtime.getURL('data/');
             const calls = globalThis.readAttempts = {meta: 0, shard: 0};
             globalThis.fetch = async (url, ...args) => {
-                const key = url.endsWith('communities.json') ? 'meta' : 'shard';
+                // Chromium also fetches the toolbar icons during extension startup.
+                if (typeof url !== 'string' || !url.startsWith(data)) return original(url, ...args);
+                const key = url === data + 'communities.json' ? 'meta' : url.endsWith('.txt') ? 'shard' : null;
+                if (!key) return original(url, ...args);
                 if (++calls[key] === 1) throw Error('Simulated read failure');
                 return original(url, ...args);
             };
+            updateAction(true);
         }''')
         page.goto('https://www.reddit.com/r/linux/')
         page.locator('.panel a').first.wait_for()
-        assert worker.evaluate('readAttempts') == {'meta': 2, 'shard': 2}
+        attempts = worker.evaluate('readAttempts')
+        assert attempts == {'meta': 2, 'shard': 2}, attempts
         print('Sidebar recovered from both read failures without reload')
 
-        sort = page.get_by_role('combobox', name='Sort subreddits by')
-        expect(sort).to_have_value('relevance')
+        sort = page.locator('[data-id=sort]')
+        expect(sort).to_have_accessible_name('Relevance. Switch to member count, largest first')
+        expect(page.locator('.panel select')).to_have_count(0)
         expect(page.locator('.actions [data-id=toggle]')).to_have_count(0)
         links = page.locator('.panel a')
         more = page.locator('[data-id=more]')
@@ -83,15 +95,16 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
         relevance = [text for text, _ in rows]
         members = [text for text, _ in sorted(rows, key=lambda row: row[1], reverse=True)]
         assert len(rows) > 10 and relevance != members
-        sort.press('ArrowDown')
-        expect(sort).to_have_value('members')
+        sort.press('Space')
+        expect(sort).to_have_accessible_name('Members. Switch to relevance')
         expect(more).to_have_text('show less')
         expect(links).to_have_text(members)
         expect(sort).to_be_focused()
         page.reload()
-        expect(sort).to_have_value('members')
+        expect(sort).to_have_text('Members')
         expect(links).to_have_text(members[:10])
-        sort.select_option('relevance')
+        sort.click()
+        expect(sort).to_have_text('Relevance')
         expect(links).to_have_text(relevance[:10])
         print('Sidebar sorts the full list and remembers the selection across reloads')
 
@@ -133,12 +146,21 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
         print('Sidebar geometry passed on modern, French, shadow DOM and old Reddit layouts')
 
         cases = rating_cases()
+        if 'unrated' in cases:
+            sub, unknown = cases['unrated']
+            page.goto(f'https://www.reddit.com/r/{sub}/')
+            link = page.locator(f'.panel a[href$="/r/{unknown}/"]')
+            expect(link.locator('small')).to_have_text('Unrated')
+            expect(link.locator('sup')).to_have_count(0)
+            worker.evaluate('chrome.storage.local.set({showAdult: false})')
+            expect(link).to_have_count(0)
+            worker.evaluate("chrome.storage.local.remove('showAdult')")
+            expect(link).to_be_visible()
+            print('Unknown ratings stay distinct from 18+ and follow the same switch')
         sub, adult = cases['mixed']
         page.goto(f'https://www.reddit.com/r/{sub}/')
         page.locator('.panel a').first.wait_for()
         link = page.locator(f'.panel a[href$="/r/{adult}/"]')
-        assert link.count() == 0
-        worker.evaluate('chrome.storage.local.set({showAdult: true})')
         mark = link.locator('sup')
         mark.wait_for()
         assert mark.inner_text() == '18+'
@@ -152,7 +174,7 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
         link.wait_for(state='detached')
         page.locator('.panel a').first.wait_for()
         assert link.count() == 0
-        print('18+ marker and opt-in passed')
+        print('18+ visible and labeled by default, opt-out passed')
 
         page.goto(f'https://www.reddit.com/r/{cases["hidden"]}/')
         page.locator('.panel a').first.wait_for()

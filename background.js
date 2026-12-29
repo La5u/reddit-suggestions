@@ -1,7 +1,7 @@
 // Looks up related subreddits in the bundled data. Data is split into 256
 // shards (data/00.txt .. data/ff.txt) by a hash of the lowercase name; each
-// line is "name<TAB>Related1 Related2 ...". A lookup loads one ~100 KB shard
-// and finds the line with a string search, without parsing the whole file.
+// line is "name<TAB>Related1 Related2 ..." with optional scores at the end.
+// Each lookup searches a single shard without parsing the whole file.
 
 const CACHE_SIZE = 8;
 const cache = new Map(); // shard -> Promise<string>, oldest first
@@ -35,17 +35,20 @@ function load(shard) {
   return text;
 }
 
-async function related(name) {
+async function related(name, describe = name => name) {
   const text = await load(shardOf(name));
   const start = text.indexOf(`\n${name}\t`);
   if (start === -1) return [];
   const from = start + name.length + 2;
   const end = text.indexOf('\n', from);
-  return text.slice(from, end === -1 ? undefined : end).split(' ').filter((s) => /^\w+$/.test(s));
+  // The optional suffix is one non-name token, ignored by older workers.
+  const [names, values] = text.slice(from, end === -1 ? undefined : end).split(' |');
+  const scores = values?.split(',').map(Number);
+  return names.split(' ').map((s, i) => /^\w+$/.test(s) ? describe(s, scores?.[i]) : null).filter(Boolean);
 }
 
 let metadata;
-async function recommendations({ showAdult }) {
+async function recommendations({ showAdult = true }) {
   metadata ??= fetch(chrome.runtime.getURL('data/communities.json'))
     .then((r) => {
       if (!r.ok) throw new Error('Community metadata unavailable');
@@ -56,17 +59,19 @@ async function recommendations({ showAdult }) {
       throw error;
     });
   const info = await metadata;
-  const describe = name => {
+  const describe = (name, score) => {
     const row = info[name.toLowerCase()];
-    return { name, members: row?.[0] ?? null, adult: row?.[1] ?? null };
+    const result = { name, members: row?.[0] ?? null, adult: row?.[1] ?? null };
+    if (score !== undefined) result.score = score;
+    return result;
   };
   const visible = row => showAdult === true || row.adult === false;
   const lookup = async key => {
-    const names = await related(key);
-    const rows = names.map(describe).filter(visible);
+    const all = await related(key, describe);
+    const rows = all.filter(visible);
     // A hidden center can still have visible recommendations in the sidebar.
     let graphBlocked = null;
-    if (!names.length) graphBlocked = 'missing';
+    if (!all.length) graphBlocked = 'missing';
     else if (!visible(describe(key))) graphBlocked = 'center';
     else if (!rows.length) graphBlocked = 'neighbors';
     return { rows, graphBlocked };
@@ -86,7 +91,7 @@ async function subgraph(startName, maxDepth = 2, filters = {}) {
     return { found: false, graphBlocked: start.graphBlocked, filtered: start.graphBlocked === 'center',
       nodes: [], edges: [] };
   }
-  const neighbors = async key => (key === startKey ? start : await lookup(key)).rows.map(row => row.name);
+  const neighbors = async key => (key === startKey ? start : await lookup(key)).rows;
   const nodes = [{ key: startKey, name: startName, depth: 0 }];
   const index = new Map([[startKey, 0]]);
   const lists = new Map();
@@ -103,7 +108,7 @@ async function subgraph(startName, maxDepth = 2, filters = {}) {
     const limit = branchByDepth[cur.depth] || 0;
     let added = 0;
     for (let i = 0; i < rel.length && added < limit; i++) {
-      const name = rel[i];
+      const { name } = rel[i];
       const key = name.toLowerCase();
       if (!index.has(key)) {
         if (nodes.length >= MAX_NODES) break;
@@ -129,7 +134,7 @@ async function subgraph(startName, maxDepth = 2, filters = {}) {
     const u = index.get(n.key);
     const rel = lists.get(n.key) || [];
     for (let rank = 0; rank < rel.length; rank++) {
-      const targetName = rel[rank];
+      const { name: targetName, score } = rel[rank];
       const targetKey = targetName.toLowerCase();
       const v = index.get(targetKey);
       if (v === undefined || v === u) continue;
@@ -140,7 +145,9 @@ async function subgraph(startName, maxDepth = 2, filters = {}) {
       if (rank >= 6 && !treeEdges.has(ek)) continue;
       // Each endpoint has its own ranking. Preserve the stronger direction.
       const previous = pairs.get(ek);
-      if (!previous || rank < previous[2]) pairs.set(ek, [a, b, rank]);
+      if (!previous || rank < previous[2]) {
+        pairs.set(ek, score === undefined ? [a, b, rank] : [a, b, rank, score]);
+      }
     }
   }
 

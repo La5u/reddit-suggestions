@@ -17,6 +17,43 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.set_default_timeout(6000)
         page.goto(worker.url.rsplit('/', 1)[0] + '/graph.html?sub=linux')
         page.locator('#counts').wait_for()
+        assert page.evaluate("""() => {
+            const radius = members => nodeRadius({ depth: 1, members });
+            const sizes = [0, 1000, 1e5, 1e6, 5e7].map(radius);
+            return radius(null) === sizes[0] && sizes[0] > 0 &&
+                sizes.every((r, i) => !i || sizes[i - 1] < r) &&
+                radius(1e9) < nodes[0].radius &&
+                nodes.every(n => n.radius === nodeRadius(n));
+        }""")
+        # Compare isolated springs at identical positions. Real scores take precedence over rank.
+        assert page.evaluate("""() => {
+            const saved = { nodes, edges, alpha, stroke: ctx.stroke };
+            const sample = edge => {
+                nodes = [0, 200].map((x, depth) => ({
+                    x, depth, name: 'test', radius: 5, y: 0, vx: 0, vy: 0, adult: false
+                }));
+                edges = [graphLink(edge)];
+                let width, opacity;
+                ctx.stroke = () => { width ??= ctx.lineWidth; opacity ??= ctx.globalAlpha; };
+                draw();
+                alpha = 1;
+                stepPhysics();
+                const pull = nodes[0].vx;
+                while (alpha > 0) stepPhysics();
+                return { width, opacity, pull, distance: Math.abs(nodes[0].x - nodes[1].x) };
+            };
+            const stronger = (a, b) => a.width > b.width && a.opacity > b.opacity &&
+                a.pull > b.pull && a.distance < b.distance;
+            try {
+                return stronger(sample([0, 1, 0]), sample([0, 1, 8])) &&
+                    stronger(sample([0, 1, 8, .64]), sample([0, 1, 0, .04]));
+            } finally {
+                ({ nodes, edges, alpha } = saved);
+                ctx.stroke = saved.stroke;
+                draw();
+            }
+        }""")
+        print('Node sizes and link width, opacity, force and distance passed for scores and rank fallback')
         for width, height in [(800, 600), (390, 760), (1440, 900), (1280, 800)]:
             page.set_viewport_size(dict(width=width, height=height))
             page.evaluate('()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))')
@@ -70,13 +107,18 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         page.locator('[data-depth="3"]').click()
         expect(counts).not_to_have_text(previous)
         assert page.evaluate('nodes.some(n => n.depth === 3)')
-        assert page.evaluate('''() => nodes.every((n, i) =>
-            nodeAt(n.x * spreadX * zoom + panX, n.y * spreadY * zoom + panY) === i)''')
+        separated = '''() => nodes.length > 1 && nodes.every((n, i) =>
+            nodeAt(n.x * spreadX * zoom + panX, n.y * spreadY * zoom + panY) === i &&
+            nodes.slice(i + 1).every(m =>
+                Math.hypot((n.x - m.x) * spreadX, (n.y - m.y) * spreadY) >= n.radius + m.radius))'''
+        assert page.evaluate(separated)
         target = page.evaluate('nodes[7].name')
         x, y = page.evaluate('[nodes[7].x * spreadX + panX, nodes[7].y * spreadY + panY]')
         page.mouse.click(x, y)
         open_link = page.locator('#open-reddit')
         expect(open_link).to_have_text(f'Open r/{target} ↗')
+        page.evaluate("loadSub('worldnews', 3, false)")
+        assert page.evaluate(separated)
         print('Three-hop graph at 320 × 480 selects the nearest node')
 
         search = page.locator('#sub-input')

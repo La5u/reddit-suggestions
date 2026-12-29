@@ -4,7 +4,7 @@
 //
 // Writes data/00.txt .. data/ff.txt: 256 shards picked by a hash of the
 // lowercase subreddit name, so each lookup loads one ~100 KB file. Each line
-// is "name<TAB>Related1 Related2 ...", searched as text instead of parsed.
+// is "name<TAB>Related1 Related2 ...", optionally followed by " |score1,score2,...".
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -41,10 +41,13 @@ const excluded = new Set(
 const allowed = (name) => /^\w+$/.test(name) && !excluded.has(name.toLowerCase());
 
 const lists = new Map();
+const scoreDir = path.join(src, 'scores');
+const withScores = fs.existsSync(scoreDir);
 let read = 0;
 for (const f of fs.readdirSync(src)) {
   if (!/^[a-z0-9_]\.json$/.test(f)) continue;
   const data = JSON.parse(fs.readFileSync(path.join(src, f), 'utf8'));
+  const scores = withScores ? JSON.parse(fs.readFileSync(path.join(scoreDir, f), 'utf8')) : null;
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid shard: ' + f);
   for (const [key, related] of Object.entries(data)) {
     read++;
@@ -54,15 +57,23 @@ for (const f of fs.readdirSync(src)) {
     if (!Array.isArray(related) || !related.length || related.some(n => typeof n !== 'string')) {
       throw new Error('Invalid list for ' + name);
     }
-    const valid = related.filter(allowed);
-    const targets = new Set(valid.map(n => n.toLowerCase()));
+    const rows = scores?.[key];
+    if (withScores && (!Array.isArray(rows) || rows.length !== related.length ||
+        rows.some((r, i) => !Array.isArray(r) || r[0] !== related[i] || !Number.isFinite(r[1]) ||
+          r[1] < 0 || r[1] > 1 || (i > 0 && r[1] > rows[i - 1][1])))) {
+      throw new Error('Invalid similarity scores for ' + name);
+    }
+    // Keep each score with its target throughout exclusion and parent pruning.
+    const valid = related.map((target, i) => ({ target, score: rows?.[i][1] }))
+      .filter(({ target }) => allowed(target));
+    const targets = new Set(valid.map(({ target }) => target.toLowerCase()));
     if (targets.has(name) || targets.size !== valid.length) throw new Error('Duplicate or self-link: ' + name);
     lists.set(name, valid);
   }
 }
 if (read !== meta.subreddits) throw new Error(`Incomplete input: expected ${meta.subreddits} lists, read ${read}`);
 for (const related of lists.values()) {
-  for (const target of related) {
+  for (const { target } of related) {
     if (!lists.has(target.toLowerCase())) throw new Error('Missing list for ' + target);
   }
 }
@@ -72,7 +83,7 @@ let removed;
 do {
   removed = false;
   for (const [name, related] of lists) {
-    if (related.some(n => lists.has(n.toLowerCase()))) continue;
+    if (related.some(({ target }) => lists.has(target.toLowerCase()))) continue;
     lists.delete(name);
     removed = true;
   }
@@ -97,8 +108,10 @@ for (const [key, row] of Object.entries(source)) {
 const communities = Object.create(null);
 const shards = Array.from({ length: 256 }, () => []);
 for (const [name, related] of lists) {
-  const valid = related.filter(n => lists.has(n.toLowerCase()));
-  shards[shardOf(name)].push(`${name}\t${valid.join(' ')}`);
+  const valid = related.filter(({ target }) => lists.has(target.toLowerCase()));
+  const names = valid.map(r => r.target).join(' ');
+  const suffix = withScores ? ' |' + valid.map(r => r.score).join(',') : '';
+  shards[shardOf(name)].push(`${name}\t${names}${suffix}`);
   if (metadata[name]) communities[name] = metadata[name];
 }
 if (!Object.keys(communities).length) throw new Error('No matching community metadata');

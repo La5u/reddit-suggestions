@@ -284,12 +284,11 @@ function render() {
   const focused = root.activeElement?.dataset.id;
   const actions = el('div', { className: 'actions' });
   if (showList) {
-    const sort = el('select', { ariaLabel: 'Sort subreddits by', title: 'Sort subreddits' },
-      el('option', { value: 'relevance', textContent: 'Relevance' }),
-      el('option', { value: 'members', textContent: 'Members' }));
+    const label = byMembers ? 'Members' : 'Relevance';
+    const title = byMembers ? 'Switch to relevance' : 'Switch to member count, largest first';
+    const sort = el('button', { textContent: label, title, ariaLabel: `${label}. ${title}` });
     sort.dataset.id = 'sort';
-    sort.value = byMembers ? 'members' : 'relevance';
-    sort.onchange = () => chrome.storage.local.set({ sort: sort.value });
+    sort.onclick = () => chrome.storage.local.set({ sort: byMembers ? 'relevance' : 'members' });
     actions.append(sort);
   }
   if (canGraph) {
@@ -374,12 +373,10 @@ const STYLE = `
   @container (max-width: 262px) { h2 { text-transform: none; } }
   button { all: unset; cursor: pointer; color: var(--muted); font-size: 12px; line-height: 16px;
     padding: 3px 5px; border-radius: 999px; }
-  select { font: inherit; font-size: 12px; color: var(--muted); cursor: pointer;
-    background: transparent; border: 0; border-radius: 999px; padding: 3px 0 3px 4px; }
-  option { color: CanvasText; background: Canvas; }
+  [data-id="sort"]::after { content: '⇄'; margin-inline-start: 4px; }
   [data-id="toggle"] { font-size: 16px; width: 14px; text-align: center; }
-  :is(button, select, a):hover { background: var(--color-neutral-background-hover, color-mix(in srgb, currentColor 7%, transparent)); }
-  :is(button, select, a):focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
+  :is(button, a):hover { background: var(--color-neutral-background-hover, color-mix(in srgb, currentColor 7%, transparent)); }
+  :is(button, a):focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
   ul { list-style: none; margin: 8px 0 0; padding: 0; }
   li { margin: 0; }
   a { display: flex; align-items: center; gap: 6px; padding: 4px 8px; margin-inline: -8px;

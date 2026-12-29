@@ -18,7 +18,7 @@ chrome.storage.local.get(['enabled', 'position', 'topAll', 'showAdult', 'openPat
   position.value = ['top', 'floating'].includes(s.position) ? s.position : 'info';
   openSort.value = s.openPath ?? (s.topAll ? 'top/?t=all' : '');
   if (openSort.selectedIndex < 0) openSort.value = '';
-  showAdult.checked = !!s.showAdult;
+  showAdult.checked = s.showAdult ?? true;
   enabled.disabled = false;
 });
 

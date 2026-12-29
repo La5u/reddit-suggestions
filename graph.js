@@ -28,9 +28,11 @@ let panY = 0;
 let zoom = 1;
 let spreadX = 1;
 let spreadY = 1;
+let plotTop = 0;
+let plotBottom = 0;
 
-// Project the settled layout into the available space without stretching
-// circles or text. Keep this transform fixed while the user moves nodes.
+// Fit dense layouts without stretching circles or shrinking the click padding.
+// Keep this transform fixed while the user moves nodes.
 function fitGraph() {
   if (!nodes.length) return;
   const xs = nodes.map(n => n.x);
@@ -38,14 +40,27 @@ function fitGraph() {
   const left = Math.min(...xs), right = Math.max(...xs);
   const top = Math.min(...ys), bottom = Math.max(...ys);
   const width = window.innerWidth;
-  const header = document.querySelector('header').getBoundingClientRect().bottom;
-  const footer = document.getElementById('status').getBoundingClientRect().top;
-  const height = Math.max(80, footer - header);
-  spreadX = Math.min(2.8, (width - Math.min(300, width * .32)) / Math.max(1, right - left));
-  spreadY = Math.min(2.6, (height - Math.min(130, height * .32)) / Math.max(1, bottom - top));
+  plotTop = document.querySelector('header').getBoundingClientRect().bottom;
+  plotBottom = document.querySelector('footer').getBoundingClientRect().top;
+  const height = Math.max(80, plotBottom - plotTop);
+  let scale = Math.min(1, Math.sqrt(width * height / nodes.length) / 56);
+  spreadX = Math.min(2.8, (width - Math.min(300, width * .32 * scale)) / Math.max(1, right - left));
+  const paddingY = Math.min(height / 2, 130, Math.max(74, height * .32 * scale));
+  spreadY = Math.min(2.6, (height - paddingY) / Math.max(1, bottom - top));
   panX = width / 2 - (left + right) * spreadX / 2;
-  panY = header + height / 2 - 6 - (top + bottom) * spreadY / 2;
+  panY = plotTop + height / 2 - 6 - (top + bottom) * spreadY / 2;
   zoom = 1;
+
+  // Keep the relative sizes when a tight cluster needs smaller circles.
+  const radii = nodes.map(nodeRadius);
+  for (let i = 1; i < nodes.length; i++) {
+    for (let j = 0; j < i; j++) {
+      const gap = Math.hypot((xs[i] - xs[j]) * spreadX, (ys[i] - ys[j]) * spreadY);
+      scale = Math.min(scale, (gap - 1) / (radii[i] + radii[j]));
+    }
+  }
+  scale = Math.max(.35, scale);
+  nodes.forEach((n, i) => { n.radius = Math.max(3, radii[i] * scale); });
 }
 
 // Interaction state
@@ -56,7 +71,17 @@ let pointerDownPos = null;
 let lastPointer = null;
 let didMove = false;
 
-const RADII = [14, 9.5, 6.5, 5];
+// Keep the focus distinct even when its neighbors have millions of members.
+function nodeRadius({ depth, members }) {
+  if (depth === 0) return 14;
+  return Math.min(12, 4.5 + 1.5 * Math.log10(1 + (members ?? 0) / 500));
+}
+
+function graphLink([u, v, rank, score]) {
+  // Older datasets and workers only supply the zero-based recommendation rank.
+  const weight = Number.isFinite(score) ? Math.sqrt(score) : 1 / (1 + rank * 0.5);
+  return { u, v, rank, weight, length: 162 - 90 * weight, stiffness: 0.009 + 0.056 * weight };
+}
 
 function palette() {
   const dark = matchMedia('(prefers-color-scheme: dark)').matches;
@@ -65,9 +90,8 @@ function palette() {
     text: dark ? '#e6e8ea' : '#1a1a1b',
     secondaryText: dark ? '#8ba2ad' : '#576f76',
     mutedText: dark ? 'rgba(230,232,234,0.35)' : 'rgba(26,26,27,0.32)',
-    edge: dark ? 'rgba(255,255,255,0.13)' : 'rgba(0,0,0,0.12)',
-    edgeDim: dark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.035)',
-    edgeHi: dark ? 'rgba(255,107,53,0.72)' : 'rgba(255,69,0,0.65)',
+    edge: dark ? '#9eb6ca' : '#526c82',
+    edgeHi: dark ? '#ff784c' : '#e64411',
     nodes: dark
       ? ['#ff5414', '#4da3ff', '#7c8ea6', '#566475']
       : ['#ff4500', '#1d6fe2', '#64748b', '#94a3b8'],
@@ -128,7 +152,7 @@ function nodeAt(sx, sy) {
   let distance = Infinity;
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i];
-    const r = (RADII[n.depth] || 5) + 5 / zoom;
+    const r = n.radius + 5 / zoom;
     const dx = x - n.x * spreadX;
     const dy = y - n.y * spreadY;
     const squared = dx * dx + dy * dy;
@@ -159,7 +183,6 @@ function stepPhysics() {
   if (!N) { alpha = 0; return; }
 
   const repel = 3600;
-  const springK = 0.045;
   const gravity = 0.012;
   const damping = 0.84;
 
@@ -184,15 +207,13 @@ function stepPhysics() {
 
   // Edge springs
   for (let e = 0; e < edges.length; e++) {
-    const [u, v, rank] = edges[e];
+    const { u, v, length, stiffness } = edges[e];
     const a = nodes[u];
     const b = nodes[v];
     const dx = b.x - a.x;
     const dy = b.y - a.y;
     const d = Math.sqrt(dx * dx + dy * dy) || 1;
-    const target = 95 + Math.min(rank, 15) * 3;
-    const strength = springK * (1 - Math.min(rank, 18) * 0.03) * alpha;
-    const f = (d - target) * strength;
+    const f = (d - length) * stiffness * alpha;
     const fx = (dx / d) * f;
     const fy = (dy / d) * f;
     a.vx += fx;
@@ -241,24 +262,25 @@ function draw() {
   const points = nodes.map(n => ({ ...n, x: n.x * spreadX, y: n.y * spreadY }));
   // Keep the strongest connections and reveal the full neighborhood on hover.
   for (let i = 0; i < edges.length; i++) {
-    const [u, v, rank] = edges[i];
+    const { u, v, rank, weight } = edges[i];
     const a = points[u];
     const b = points[v];
     const isHi = hasHover && (u === hovered || v === hovered);
     if (!hasHover && u && v && rank >= 2 && a.depth === b.depth) continue;
-    ctx.globalAlpha = hasHover || !u || !v ? 1 : rank < 2 ? .72 : .34;
+    const opacity = (u === 0 ? 1 : .72) * (.13 + .47 * weight);
+    ctx.globalAlpha = isHi ? .45 + .5 * weight : hasHover ? .055 : opacity;
     ctx.beginPath();
     ctx.moveTo(a.x, a.y);
     ctx.lineTo(b.x, b.y);
-    ctx.strokeStyle = isHi ? p.edgeHi : hasHover ? p.edgeDim : p.edge;
-    ctx.lineWidth = (isHi ? 1.8 : 1) / zoom;
+    ctx.strokeStyle = isHi ? p.edgeHi : p.edge;
+    ctx.lineWidth = (.55 + 1.55 * weight + (isHi ? .85 : 0)) / zoom;
     ctx.stroke();
   }
 
   // Nodes
   for (let i = nodes.length - 1; i >= 0; i--) {
     const n = points[i];
-    const r = RADII[n.depth] || 5;
+    const r = n.radius;
     const isActive = !hasHover || i === hovered || hiSet.has(i);
     ctx.beginPath();
     ctx.arc(n.x, n.y, i === hovered ? r + 2 : r, 0, Math.PI * 2);
@@ -272,7 +294,7 @@ function draw() {
 
   // Give the selected node and the center first pick of label space.
   const boxes = points.map(n => {
-    const r = (RADII[n.depth] || 5) + 1 / zoom;
+    const r = n.radius + 1 / zoom;
     return { left: n.x - r, right: n.x + r, top: n.y - r, bottom: n.y + r };
   });
   const order = Array.from(nodes.keys());
@@ -281,7 +303,7 @@ function draw() {
   ctx.textBaseline = 'top';
   for (const i of order) {
     const n = points[i];
-    const r = RADII[n.depth] || 5;
+    const r = n.radius;
     const isActive = !hasHover || i === hovered || hiSet.has(i);
     const fontSize = (n.depth === 0 ? 15 : n.depth === 1 ? 13 : 12) / Math.pow(zoom, 0.35);
     // Reserve room for the smaller age mark. Status and spoken labels keep the full text.
@@ -298,14 +320,22 @@ function draw() {
     const label = n.adult ? 'r/' + n.name : nodeLabel(n);
     const width = ctx.measureText(label).width;
     const half = (width + markWidth) / 2 + 3 / zoom;
-    const x = Math.max(half - panX / zoom, Math.min(n.x, (w - panX) / zoom - half));
-    if (Math.abs(x - n.x) > half) continue;
-    const left = x - half;
-    const right = x + half;
+    const minX = half - panX / zoom;
+    const maxX = (w - panX) / zoom - half;
+    const center = Math.max(minX, Math.min(n.x, maxX));
+    if (Math.abs(center - n.x) > half) continue;
     const height = fontSize * 1.3;
     const gap = r + 4 / zoom;
-    for (const top of [n.y + gap, n.y - gap - height]) {
+    const positions = [
+      [center, n.y + gap], [center, n.y - gap - height],
+      [n.x + gap + half, n.y - height / 2], [n.x - gap - half, n.y - height / 2],
+    ];
+    for (const [x, top] of positions) {
+      const left = x - half;
+      const right = x + half;
       const bottom = top + height;
+      if (x < minX || x > maxX ||
+          top * zoom + panY < plotTop || bottom * zoom + panY > plotBottom) continue;
       if (i !== hovered && boxes.some(b => left < b.right && right > b.left && top < b.bottom && bottom > b.top)) continue;
       boxes.push({ left, right, top, bottom });
       ctx.lineWidth = 4 / zoom;
@@ -397,9 +427,9 @@ async function loadSub(sub, depth = currentDepth, push = true) {
     adjacency = [];
     countsEl.textContent = '';
     if (data && filteredCenter) {
-      emptyEl.textContent = 'This community is hidden by your 18+ and unrated setting.';
+      emptyEl.textContent = 'This community is hidden. Turn on “Show 18+” in the extension popup to see it.';
     } else if (data?.graphBlocked === 'neighbors' || data?.nodes?.[0]?.adult === false) {
-      emptyEl.textContent = 'Your 18+ and unrated setting hides all related communities.';
+      emptyEl.textContent = 'Turning off “Show 18+” hides all related communities here.';
     } else {
       emptyEl.textContent = data ? `No data found for r/${clean}` : 'Graph unavailable. Try again.';
     }
@@ -415,9 +445,9 @@ async function loadSub(sub, depth = currentDepth, push = true) {
   updateOpenLink();
 
   nodes = initPositions(data.nodes);
-  edges = data.edges;
+  edges = data.edges.map(graphLink);
   adjacency = nodes.map(() => new Set());
-  for (const [u, v] of edges) {
+  for (const { u, v } of edges) {
     adjacency[u].add(v);
     adjacency[v].add(u);
   }
