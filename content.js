@@ -373,7 +373,11 @@ const STYLE = `
   @container (max-width: 262px) { h2 { text-transform: none; } }
   button { all: unset; cursor: pointer; color: var(--muted); font-size: 12px; line-height: 16px;
     padding: 3px 5px; border-radius: 999px; }
-  [data-id="sort"]::after { content: '⇄'; margin-inline-start: 4px; }
+  [data-id="sort"]::after {
+    content: ''; display: inline-block; width: 5px; height: 5px;
+    margin-inline-start: 6px; vertical-align: 3px;
+    border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+  }
   [data-id="toggle"] { font-size: 16px; width: 14px; text-align: center; }
   :is(button, a):hover { background: var(--color-neutral-background-hover, color-mix(in srgb, currentColor 7%, transparent)); }
   :is(button, a):focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
