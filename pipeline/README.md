@@ -37,14 +37,14 @@ disk; after extraction it can be deleted.
 node query.js linux AsahiLinux             # inspect results
 ```
 
-Use a fresh work directory for each combined input because the cached
-pairs are named after the input path. To combine several
+Each run hashes authors with a fresh temporary key and deletes the pairs
+file on exit. Changing options repeats extraction. To combine several
 newline-terminated dumps, stream them into a single run so the same author
 has one identifier across months and duplicate pairs count only once.
 
 ```sh
 set -o pipefail
-cat RC_2026-{08,09,10}.zst | ./run.sh --work "$(mktemp -d ./work.XXXXXXXX)" /dev/stdin -- --shards 64 --max-gb 2
+cat RC_2026-{08,09,10}.zst | ./run.sh /dev/stdin -- --shards 64 --max-gb 2
 ```
 
 To customize scoring for one month:
@@ -59,7 +59,7 @@ To customize scoring for one month:
 |---|---|---|
 | `--top` | 20 | related subreddits per subreddit |
 | `--min-commenters` | 10 | subreddits with fewer commenters get no list |
-| `--min-overlap` | 2 | minimum shared commenters for a pair |
+| `--min-overlap` | 5 | minimum shared commenters for a pair |
 | `--max-subs` | 1000 | skip users active in more subreddits than this |
 | `--shards` | 32 | more shards = less RAM, more passes |
 | `--max-gb` | 4 | RAM cap for the pair table per shard |

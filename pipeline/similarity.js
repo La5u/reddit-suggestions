@@ -26,7 +26,7 @@ const { values: opts } = parseArgs({
     shards: { type: 'string', default: '32' },
     top: { type: 'string', default: '20' },
     'min-commenters': { type: 'string', default: '10' },
-    'min-overlap': { type: 'string', default: '2' },
+    'min-overlap': { type: 'string', default: '5' },
     'max-subs': { type: 'string', default: '1000' },
     'max-gb': { type: 'string', default: '4' },
     'keep-profiles': { type: 'boolean', default: false },

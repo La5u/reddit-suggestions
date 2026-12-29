@@ -5,6 +5,7 @@
 //
 //   zstd -dc --long=31 RC_2026-09.zst | node extract.js [--limit N]
 'use strict';
+const crypto = require('crypto');
 const { parseArgs } = require('util');
 const { forEachLine, stdinStream } = require('./lib/io');
 
@@ -12,6 +13,18 @@ const { values: opts } = parseArgs({
   options: { limit: { type: 'string' } },
 });
 const limit = opts.limit ? Number(opts.limit) : Infinity;
+
+// Ephemeral per-run key so raw Reddit usernames never leave memory (GDPR Art. 5(1)(c)/(e)).
+const EPHEMERAL_KEY = crypto.randomBytes(32);
+const authorHashCache = new Map();
+function hashAuthor(author) {
+  let hashed = authorHashCache.get(author);
+  if (!hashed) {
+    hashed = crypto.createHmac('sha256', EPHEMERAL_KEY).update(author).digest('base64url').slice(0, 16);
+    if (authorHashCache.size < 2_000_000) authorHashCache.set(author, hashed);
+  }
+  return hashed;
+}
 
 const SKIP_AUTHORS = new Set(['[deleted]', 'AutoModerator']);
 const KEYS = {
@@ -43,7 +56,7 @@ function onLine(buf, start, end) {
   const author = field(line, KEYS.author);
   const sub = field(line, KEYS.subreddit);
   if (!author || !sub || SKIP_AUTHORS.has(author)) return;
-  out.push(author, '\t', sub, '\n');
+  out.push(hashAuthor(author), '\t', sub, '\n');
   written++;
 }
 
