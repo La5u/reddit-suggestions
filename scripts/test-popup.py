@@ -19,12 +19,11 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
         enabled = popup.get_by_role('switch', name='Similar Subreddits')
         adult = popup.get_by_role('switch', name='Show 18+ & unrated')
         position = popup.get_by_role('combobox', name='Position')
-        sort = popup.get_by_role('combobox', name='Sort subs by')
         links = popup.get_by_role('combobox', name='Open links to')
         expect(enabled).to_be_checked()
         expect(adult).not_to_be_checked()
         expect(position).to_have_value('info')
-        expect(sort).to_have_value('relevance')
+        expect(popup.get_by_role('combobox')).to_have_count(2)
         expect(links).to_have_value('')
         version = popup.locator('#version')
         details = popup.locator('#meta')
@@ -36,7 +35,7 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
         version.press('Enter')
         expect(details).to_be_hidden()
 
-        worker.evaluate('chrome.storage.local.set({topAll: true})')
+        worker.evaluate("chrome.storage.local.set({topAll: true, collapsed: true, sort: 'members'})")
         popup.reload()
         expect(links).to_have_value('top/?t=all')
         reddit = context.new_page()
@@ -44,11 +43,24 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
             content_type='text/html', body='<shreddit-app><div id="right-sidebar-container"></div></shreddit-app>'))
         reddit.goto('https://www.reddit.com/r/linux/')
         expect(reddit.locator('.panel.info a').first).to_be_visible()
+        sort = reddit.get_by_role('combobox', name='Sort subreddits by')
+        expect(sort).to_have_value('members')
+        toggle = reddit.locator('[data-id=toggle]')
+        expect(toggle).to_have_count(0)
         position.select_option('top')
         expect(reddit.locator('.panel.top a').first).to_be_visible()
+        expect(toggle).to_have_count(0)
         position.select_option('floating')
         first = reddit.locator('.panel.floating a').first
+        expect(toggle).to_have_accessible_name('Expand suggestions')
+        expect(sort).to_have_count(0)
+        expect(first).to_have_count(0)
+        toggle.press('Enter')
         expect(first).to_be_visible()
+        expect(toggle).to_have_attribute('aria-expanded', 'true')
+        expect(toggle).to_be_focused()
+        expect(sort).to_have_value('members')
+        print('Saved sort restored, collapse limited to floating mode')
         base = first.get_attribute('href').removesuffix('top/?t=all')
         expect(first).to_have_attribute('href', base + 'top/?t=all')
         times = ['top/?t=' + t for t in ('hour', 'day', 'week', 'month', 'year', 'all')]
@@ -57,7 +69,6 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
             expect(first).to_have_attribute('href', base + path)
         print('All ten link destinations passed, including overriding legacy Top with Reddit default')
 
-        sort.select_option('members')
         adult.press('Space')
         expect(adult).to_be_checked()
         enabled.press('Space')
@@ -65,7 +76,7 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
         popup.reload()
         expect(enabled).to_be_enabled()
         expect(enabled).not_to_be_checked()
-        for control in [position, sort, links, adult]:
+        for control in [position, links, adult]:
             expect(control).to_be_disabled()
         enabled.press('Space')
         expect(position).to_have_value('floating')
@@ -76,7 +87,7 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
         print('Settings persisted through disable, reopen and keyboard re-enable')
 
         popup.emulate_media(forced_colors='active')
-        for menu in [position, sort, links]:
+        for menu in [position, links]:
             expect(menu).to_have_css('appearance', 'auto')
         for switch in [enabled, adult]:
             expect(switch).to_have_css('appearance', 'auto')

@@ -26,6 +26,9 @@ Then open any subreddit, e.g. `reddit.com/r/linux`.
   search, so nothing is parsed. At most 8 shards (~1 MB) stay in memory.
 - `popup.html` has an on/off switch and the panel position (top or bottom of
   the sidebar, or floating), stored in `chrome.storage.local`.
+- Use the menu in the panel header to switch between Relevance and Members
+  (largest first). The choice applies across subreddits. Only the floating
+  panel has a collapse button.
 - Click Graph to explore up to three hops. Click a node to recenter or focus
   the canvas and use arrow keys and Enter. Zoom or select a node to see
   labels hidden in dense areas. Ctrl-click or middle-click to open Reddit.

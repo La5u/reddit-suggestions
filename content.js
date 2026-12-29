@@ -12,7 +12,7 @@ let currentName = null; // display casing from URL
 let related = [];
 let canGraph = false;
 let expanded = false;
-let collapsed = false;
+let floatingCollapsed = false;
 let enabled = false;
 let poll = null;
 let requestId = 0;
@@ -34,7 +34,7 @@ function applySettings(s) {
     related = [];
     check();
   }
-  if ('collapsed' in s) collapsed = !!s.collapsed;
+  if ('collapsed' in s) floatingCollapsed = !!s.collapsed;
   if ('enabled' in s && enabled !== (s.enabled !== false)) {
     enabled = s.enabled !== false;
     if (enabled) {
@@ -269,6 +269,7 @@ function render() {
   }
 
   const floating = !!host.dataset.floating;
+  const showList = !floating || !floatingCollapsed;
   const ranked = byMembers ? [...related].sort((a, b) => (b.members ?? -1) - (a.members ?? -1)) : related;
   const list = expanded ? ranked : ranked.slice(0, SHOWN);
   const root = host.shadowRoot;
@@ -279,28 +280,38 @@ function render() {
   const inside = !floating && position === 'info' &&
     (host.parentNode !== findSidebar() || host.nextElementSibling?.matches('hr, [role="separator"], shreddit-divider'));
   panel.classList.add(inside ? 'embedded' : 'card');
-  // Buttons are rebuilt on every render; remember which one had focus.
+  // Controls are rebuilt on every render; remember which one had focus.
   const focused = root.activeElement?.dataset.id;
   const actions = el('div', { className: 'actions' });
+  if (showList) {
+    const sort = el('select', { ariaLabel: 'Sort subreddits by', title: 'Sort subreddits' },
+      el('option', { value: 'relevance', textContent: 'Relevance' }),
+      el('option', { value: 'members', textContent: 'Members' }));
+    sort.dataset.id = 'sort';
+    sort.value = byMembers ? 'members' : 'relevance';
+    sort.onchange = () => chrome.storage.local.set({ sort: sort.value });
+    actions.append(sort);
+  }
   if (canGraph) {
-    const graphBtn = el('button', { textContent: 'graph', title: 'Explore similar subreddits in a graph' });
+    const graphBtn = el('button', { textContent: 'Graph', title: 'Explore similar subreddits in a graph' });
     graphBtn.dataset.id = 'graph';
     graphBtn.onclick = () => {
       if (currentName) chrome.runtime.sendMessage({ type: 'openGraph', sub: currentName }).catch(() => {});
     };
     actions.append(graphBtn);
   }
-  const toggle = el('button', { textContent: collapsed ? 'show' : 'hide' });
-  toggle.dataset.id = 'toggle';
-  toggle.onclick = () => {
-    collapsed = !collapsed;
-    chrome.storage.local.set({ collapsed });
-    render();
-  };
-  actions.append(toggle);
+  if (floating) {
+    const title = showList ? 'Collapse suggestions' : 'Expand suggestions';
+    const toggle = el('button', {
+      textContent: showList ? '−' : '+', title, ariaLabel: title, ariaExpanded: String(showList),
+    });
+    toggle.dataset.id = 'toggle';
+    toggle.onclick = () => chrome.storage.local.set({ collapsed: showList });
+    actions.append(toggle);
+  }
   panel.append(el('header', {}, el('h2', { textContent: 'Related communities' }), actions));
 
-  if (!collapsed) {
+  if (showList) {
     const ul = el('ul');
     for (const { name, members, adult } of list) {
       const row = el('a', { href: `${location.origin}/r/${name}/${openPath}`, textContent: `r/${name}` });
@@ -342,7 +353,7 @@ const STYLE = `
     --muted: var(--color-neutral-content-weak, light-dark(#576f76, #8ba2ad));
     --line: var(--color-neutral-border-weak, color-mix(in srgb, currentColor 12%, transparent));
   }
-  .panel { color: var(--color-neutral-content, inherit); }
+  .panel { color: var(--color-neutral-content, inherit); container-type: inline-size; }
   /* The original divider keeps its margin below us. Restore the same
      breathing room between the stats and our new divider. */
   .embedded { margin-block-start: 16px; padding: 13px 16px 0; border-block-start: 1px solid var(--line); }
@@ -352,16 +363,23 @@ const STYLE = `
   }
   .info.card { margin-block-start: 16px; }
   .floating { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647;
-    width: 260px; max-width: calc(100vw - 56px); max-height: 70vh; overflow: auto; margin: 0;
+    width: 276px; max-width: calc(100vw - 56px); max-height: 70vh; overflow: auto; margin: 0;
     box-shadow: var(--elevation-md, 0 4px 16px rgb(0 0 0 / 0.18)); }
-  header { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
-  .actions { display: flex; align-items: center; gap: 4px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+    gap: 4px; margin-inline-end: -5px; }
+  .actions { display: flex; align-items: center; gap: 2px; }
   h2 { font-size: 12px; line-height: 16px; font-weight: 700; text-transform: uppercase;
     color: var(--muted); margin: 0; }
+  .floating h2 { text-transform: none; }
+  @container (max-width: 262px) { h2 { text-transform: none; } }
   button { all: unset; cursor: pointer; color: var(--muted); font-size: 12px; line-height: 16px;
     padding: 3px 5px; border-radius: 999px; }
-  button:hover, a:hover { background: var(--color-neutral-background-hover, color-mix(in srgb, currentColor 7%, transparent)); }
-  button:focus-visible, a:focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
+  select { font: inherit; font-size: 12px; color: var(--muted); cursor: pointer;
+    background: transparent; border: 0; border-radius: 999px; padding: 3px 0 3px 4px; }
+  option { color: CanvasText; background: Canvas; }
+  [data-id="toggle"] { font-size: 16px; width: 14px; text-align: center; }
+  :is(button, select, a):hover { background: var(--color-neutral-background-hover, color-mix(in srgb, currentColor 7%, transparent)); }
+  :is(button, select, a):focus-visible { outline: 2px solid Highlight; outline-offset: 1px; }
   ul { list-style: none; margin: 8px 0 0; padding: 0; }
   li { margin: 0; }
   a { display: flex; align-items: center; gap: 6px; padding: 4px 8px; margin-inline: -8px;

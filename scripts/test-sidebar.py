@@ -4,7 +4,7 @@ import json
 import shutil
 import tempfile
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 extension = Path(__file__).resolve().parents[1]
 stats = '<div id="stats"><b>Weekly visitors</b><b>Weekly contributions</b></div>'
@@ -69,6 +69,32 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
         page.locator('.panel a').first.wait_for()
         assert worker.evaluate('readAttempts') == {'meta': 2, 'shard': 2}
         print('Sidebar recovered from both read failures without reload')
+
+        sort = page.get_by_role('combobox', name='Sort subreddits by')
+        expect(sort).to_have_value('relevance')
+        expect(page.locator('.actions [data-id=toggle]')).to_have_count(0)
+        links = page.locator('.panel a')
+        more = page.locator('[data-id=more]')
+        more.click()
+        rows = links.evaluate_all('''links => links.map(a => {
+            const title = a.querySelector('span')?.title;
+            return [a.textContent, title ? Number(title.replace(/[^0-9]/g, '')) : -1];
+        })''')
+        relevance = [text for text, _ in rows]
+        members = [text for text, _ in sorted(rows, key=lambda row: row[1], reverse=True)]
+        assert len(rows) > 10 and relevance != members
+        sort.press('ArrowDown')
+        expect(sort).to_have_value('members')
+        expect(more).to_have_text('show less')
+        expect(links).to_have_text(members)
+        expect(sort).to_be_focused()
+        page.reload()
+        expect(sort).to_have_value('members')
+        expect(links).to_have_text(members[:10])
+        sort.select_option('relevance')
+        expect(links).to_have_text(relevance[:10])
+        print('Sidebar sorts the full list and remembers the selection across reloads')
+
         for layout in layouts:
             page.locator('#right-sidebar-container').evaluate(
                 '(rail, html) => rail.setHTMLUnsafe(html)', f'<section>{layout}</section>')
@@ -85,8 +111,8 @@ with tempfile.TemporaryDirectory() as profile, sync_playwright() as pw:
             heading = page.locator('.panel h2').bounding_box()
             assert heading['x'] - panel['x'] == 16
             assert heading['y'] - panel['y'] == 17
-            styles = page.locator('.actions button').evaluate_all('''buttons => buttons.map(button => {
-                const s = getComputedStyle(button);
+            styles = page.locator('.actions > *').evaluate_all('''controls => controls.map(control => {
+                const s = getComputedStyle(control);
                 return [s.color, s.fontWeight, s.fontSize];
             })''')
             assert len(styles) == 2 and styles[0] == styles[1]
