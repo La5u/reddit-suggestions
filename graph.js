@@ -7,6 +7,9 @@ const searchError = document.getElementById('search-error');
 const openLink = document.getElementById('open-reddit');
 const countsEl = document.getElementById('counts');
 const emptyEl = document.getElementById('empty');
+const statusEl = document.getElementById('status');
+const defaultStatus = statusEl.textContent;
+const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
 const hopButtons = [...document.querySelectorAll('.hops button')];
 
 let loadId = 0;
@@ -127,6 +130,18 @@ chrome.storage.onChanged.addListener((changes, area) => {
 
 function nodeLabel(n) {
   return 'r/' + n.name + (n.adult === null ? ' · Unrated' : n.adult ? ' · 18+' : '');
+}
+
+function updateStatus() {
+  const n = nodes[hovered];
+  if (!n) {
+    statusEl.textContent = defaultStatus;
+    return;
+  }
+  const parts = [nodeLabel(n)];
+  if (n.members !== null && n.members !== undefined) parts.push(`${compact.format(n.members)} members`);
+  parts.push(hovered === 0 ? 'Ctrl/middle-click to open on Reddit' : 'Click to recenter · Ctrl/middle-click to open');
+  statusEl.textContent = parts.join(' · ');
 }
 
 function resize() {
@@ -420,6 +435,7 @@ async function loadSub(sub, depth = currentDepth, push = true) {
   hovered = dragged = -1;
   panning = false;
   selection.textContent = '';
+  updateStatus();
   canvas.classList.remove('dragging', 'pointer');
   if (!data || !data.found) {
     nodes = [];
@@ -473,6 +489,7 @@ canvas.addEventListener('keydown', (e) => {
   hovered = hovered < 0 ? 0 : (hovered + delta + nodes.length) % nodes.length;
   const n = nodes[hovered];
   selection.textContent = nodeLabel(n);
+  updateStatus();
   panX = window.innerWidth / 2 - n.x * spreadX * zoom;
   panY = window.innerHeight / 2 - n.y * spreadY * zoom;
   draw();
@@ -528,6 +545,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (hit !== hovered) {
     hovered = hit;
     canvas.classList.toggle('pointer', hovered !== -1);
+    updateStatus();
     draw();
   }
 });
@@ -537,6 +555,15 @@ canvas.addEventListener('pointercancel', () => {
   panning = false;
   pointerDownPos = lastPointer = null;
   canvas.classList.remove('dragging');
+});
+
+canvas.addEventListener('pointerleave', () => {
+  if (dragged === -1 && hovered !== -1) {
+    hovered = -1;
+    canvas.classList.remove('pointer');
+    updateStatus();
+    draw();
+  }
 });
 
 canvas.addEventListener('pointerup', (e) => {

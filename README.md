@@ -1,6 +1,6 @@
-# Related Communities for Reddit
+# Similar Subreddits for Reddit
 
-Browser extension that shows related communities on subreddit pages.
+Browser extension that shows similar subreddits on subreddit pages.
 All the data ships with the extension, so it makes no network requests.
 
 The [pipeline](pipeline) scores subreddits by their shared commenters.
@@ -17,15 +17,16 @@ Then open any subreddit, e.g. `reddit.com/r/linux`.
 
 ## How it works
 
-- `content.js` reads the subreddit from the URL (polled every 500 ms, since
-  Reddit is a single-page app; paused in background tabs and stopped when disabled) and shows a panel
-  in the sidebar, or floating in the bottom-right if no sidebar is found.
+- `content.js` checks the subreddit URL every 500 ms to follow Reddit's
+  in-page navigation. Checks pause in background tabs and stop when disabled.
+  Suggestions appear below community stats by default.
 - `background.js` finds the subreddit in one of 256 data shards
   (`data/00.txt` .. `data/ff.txt`, ~120 KB each, picked by a hash of the
   name). A string search finds `name<TAB>Related1 Related2 ...`, optionally
   followed by ` |score1,score2,...`. The cache holds up to eight shards.
-- `popup.html` has an on/off switch and the panel position (top or bottom of
-  the sidebar, or floating), stored in `chrome.storage.local`.
+- Use the popup to turn suggestions on or off, move them to the top of
+  the sidebar or a floating panel, and choose how links open, including
+  the time range for Top posts. Settings stay in `chrome.storage.local`.
 - **Show 18+** defaults to on. Switching it off hides both adult and unrated
   communities in suggestions and the graph. The labels reflect the bundled
   snapshot. Unrated means the community's age rating was unavailable.
@@ -52,7 +53,7 @@ Then open any subreddit, e.g. `reddit.com/r/linux`.
 
 ## Release
 
-`scripts/build.sh` writes `dist/related-communities-<version>-{firefox,chrome}.zip`.
+`scripts/build.sh` writes `dist/similar-subreddits-<version>-{firefox,chrome}.zip`.
 `manifest.json` works in both browsers; each zip drops the background key
 the other browser's store warns about. Store screenshots (1280×800) are in
 `store/screenshots/`.

@@ -1,7 +1,6 @@
-// Shows a "Related communities" panel on subreddit pages. Goes at the top or after
-// community info (new and old Reddit), or floats in the bottom-right
-// corner if chosen or if no sidebar is found. Reddit is a single-page app, so the URL is polled
-// (cheap, and skipped while the tab is hidden).
+// Shows a "Similar subreddits" panel on subreddit pages. Goes at the top or after
+// community info (new and old Reddit), or floats in the bottom-right corner if chosen.
+// Reddit is a single-page app, so the URL is polled (cheap, and skipped while the tab is hidden).
 
 const SUB_RE = /^\/r\/([A-Za-z0-9_]+)(?:\/|$)/; // not multireddits like /r/a+b
 const SIDEBARS = ['#right-sidebar-container', '.side'];
@@ -115,9 +114,13 @@ function check() {
   }
   // Reddit re-renders and lazily fills the sidebar; put the panel back if needed.
   if (!enabled || !related.length || !host) return;
-  const sidebar = position === 'floating' ? null : findSidebar();
+  if (position === 'floating') {
+    if (!host.isConnected || !host.dataset.floating || !isRedditApp()) mount();
+    return;
+  }
+  const sidebar = findSidebar();
   if (!sidebar) {
-    if (!host.isConnected || !host.dataset.floating) mount();
+    if (host.isConnected) host.remove();
   } else if (position === 'info') {
     if (!placementDirty && host.isConnected && sidebar === observedRail) return;
     const { parent, anchor } = communityInfo(sidebar);
@@ -131,10 +134,12 @@ function check() {
 // textContent alone can omit all the labels Reddit actually displays.
 function sidebarLabels(sidebar) {
   const labels = {};
+  let seenContent = false;
   function visit(root) {
     for (const child of root.childNodes) {
       if (child.nodeType === Node.TEXT_NODE) {
         const text = child.data.trim();
+        if (text) seenContent = true;
         if (/weekly\s*visitors|visiteurs\s+hebdomadaires/i.test(text)) {
           labels.visitors = root;
           labels.divider = null;
@@ -146,8 +151,15 @@ function sidebarLabels(sidebar) {
         if (/^(community\s*bookmarks|favoris de la communauté)$/i.test(text)) labels.bookmarks = root;
       } else if (child.nodeType === Node.ELEMENT_NODE && child !== host &&
                  !child.matches('script, style, template, [hidden]')) {
+        if (!labels.stats && child.matches('shreddit-subreddit-stats, [data-testid="community-stats"], .titlebox')) {
+          labels.stats = child;
+          labels.divider = null;
+        }
         if (child.matches('shreddit-subreddit-header')) labels.header = child;
-        if (child.matches('hr, [role="separator"], shreddit-divider')) labels.divider = child;
+        if (child.matches('hr, [role="separator"], shreddit-divider')) {
+          labels.divider = child;
+          if (seenContent && !labels.firstDivider) labels.firstDivider = child;
+        }
         if (child.shadowRoot) {
           railObserver.observe(child.shadowRoot, observeOptions);
           visit(child.shadowRoot);
@@ -171,7 +183,7 @@ function communityInfo(sidebar) {
   observedRail = sidebar;
   placementDirty = false;
   railObserver.observe(sidebar, observeOptions);
-  const { visitors, contributions, bookmarks, divider, header } = sidebarLabels(sidebar);
+  const { visitors, contributions, bookmarks, divider, stats, header, firstDivider } = sidebarLabels(sidebar);
   const up = node => node.parentNode || node.host;
   // The last divider before Bookmarks is the insertion point. Ignore any
   // earlier dividers above the stats, even with wrappers between sections.
@@ -190,8 +202,7 @@ function communityInfo(sidebar) {
     if (!block) block = contributions;
   }
   // Old Reddit also wraps search and ads in .spacer. Prefer the actual title box.
-  block ||= sidebar.querySelector('shreddit-subreddit-stats, [data-testid="community-stats"], .titlebox') ||
-    header || sidebar.querySelector('.spacer');
+  block ||= stats || header || sidebar.querySelector('.spacer');
   if (!block && bookmarks) {
     for (let node = bookmarks; node && node !== sidebar; node = up(node)) {
       const prev = previousWidget(node);
@@ -199,6 +210,9 @@ function communityInfo(sidebar) {
         return { parent: node.parentNode, anchor: prev };
       }
     }
+  }
+  if (!block && firstDivider) {
+    return { parent: firstDivider.parentNode, anchor: previousWidget(firstDivider) };
   }
   if (!block || block === sidebar) return firstBox(sidebar);
   if (block.matches?.('.titlebox')) block = block.closest('.spacer') || block;
@@ -235,19 +249,33 @@ function findSidebar() {
 function mount() {
   railObserver.disconnect();
   observedRail = null;
-  const sidebar = position === 'floating' ? null : findSidebar();
-  if (sidebar) {
+  if (position === 'floating') {
+    if (!isRedditApp()) {
+      // CAPTCHA, block and error pages keep the /r/ URL but aren't Reddit's app;
+      // floating there would cover the page. Retry on the next poll.
+      host.remove();
+      return;
+    }
+    host.dataset.floating = '1';
+    document.body.append(host);
+  } else {
+    const sidebar = findSidebar();
+    if (!sidebar) {
+      host.remove();
+      return;
+    }
     delete host.dataset.floating;
     if (position === 'info') {
       const { parent, anchor } = communityInfo(sidebar);
       if (anchor) anchor.after(host);
       else parent.prepend(host);
     } else sidebar.prepend(host);
-  } else {
-    host.dataset.floating = '1';
-    document.body.append(host);
   }
   render();
+}
+
+function isRedditApp() {
+  return !!document.querySelector('shreddit-app, #header, .side');
 }
 
 function render() {
@@ -308,7 +336,7 @@ function render() {
     toggle.onclick = () => chrome.storage.local.set({ collapsed: showList });
     actions.append(toggle);
   }
-  panel.append(el('header', {}, el('h2', { textContent: 'Related communities' }), actions));
+  panel.append(el('header', {}, el('h2', { textContent: 'Similar subreddits' }), actions));
 
   if (showList) {
     const ul = el('ul');
@@ -389,7 +417,9 @@ const STYLE = `
   sup { align-self: flex-start; margin-block-start: 2px; margin-inline-start: -3px; white-space: nowrap;
     color: var(--muted); font-size: 10px; font-weight: 500; line-height: 1; }
   [data-id="more"] { margin-top: 6px; margin-left: -5px; font-weight: 600; }
-  small { font-size: 10px; font-weight: 600; border: 1px solid; padding: 0 3px; border-radius: 4px; }
+  small { font-size: 10px; line-height: 14px; font-weight: 600; color: var(--muted);
+    border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+    padding: 0 4px; border-radius: 4px; flex-shrink: 0; }
 `;
 
 window.addEventListener('popstate', check);

@@ -30,6 +30,11 @@ position.onchange = () => chrome.storage.local.set({ position: position.value })
 showAdult.onchange = () => chrome.storage.local.set({ showAdult: showAdult.checked });
 openSort.onchange = () => chrome.storage.local.set({ openPath: openSort.value });
 
+document.getElementById('openGraph').onclick = () => {
+  chrome.tabs.create({ url: chrome.runtime.getURL('graph.html') });
+  window.close();
+};
+
 fetch('data/meta.json')
   .then((response) => response.json())
   .then(({ subreddits, through }) => {

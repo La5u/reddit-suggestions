@@ -13,7 +13,7 @@ trap 'rm -r -- "$stage"' EXIT
 
 # build <browser> <manifest keys to delete...>
 build() {
-  local dir="$stage/$1" archive="related-communities-$version-$1.zip"
+  local dir="$stage/$1" archive="similar-subreddits-$version-$1.zip"
   mkdir "$dir"
   cp -r "${files[@]}" "$dir/"
   node -e '
